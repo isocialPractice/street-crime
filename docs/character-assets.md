@@ -11,8 +11,8 @@ Also as a [quickstart](character-assets_quickstart.md) and a [cheatsheet](charac
 ```text
 assets/characters/player/      the player
 assets/characters/enemy/       every enemy, one flat folder
-assets/characters/friendly/    planned: friendly characters (empty for now)
-assets/characters/neutral/     planned: bystanders (empty for now)
+assets/characters/friendly/    friendly characters, such as a bartender
+assets/characters/neutral/     neutral characters: bystanders, a bar's regulars
 support/                       Illustrator source files (.ai), not committed
 ```
 
@@ -114,6 +114,35 @@ Other per-character settings (`attackTime`, `files`, `canGetUp`, `getUps`,
 4. Put it in a fight: a stage wave in `js/level/data.js`, or a level design's
    spawn group `"pool"` ([level-design.md](level-design.md#spawn-groups)). Enemies
    without `boss` or `mini` join the default pool on their own.
+
+## Friendly and neutral characters: `config/npc-assets.json`
+
+Characters who do not fight are configured in `config/npc-assets.json`, in the
+shape of the enemy config: `defaults`, then `characters` keyed by art name, each
+with a `type` (`friendly` or `neutral`, the folder its art is in), a walking
+`speed`, a hit box `size` and `idle` and `walk` animations. They are named and
+exported like enemies, in their own folder:
+
+```json
+"BarGirl": {
+  "type": "neutral",
+  "animations": {
+    "idle": { "mode": "yoyo", "suffixes": ["", "ideal"] },
+    "walk": { "mode": "loop", "suffixes": ["walk_1", "walk_2", "walk_3", "walk_4"] }
+  }
+}
+```
+
+A suffix resolves in `assets/characters/<type>/` as an enemy's does in its folder:
+the literal file `<Name>_<suffix>.svg`, then the numbered run from `_0`. `""` is
+`<Name>.svg`. So BarGirl's idle is `BarGirl.svg` and `BarGirl_ideal_0.svg` to `_3`,
+played out and back. A character's first idle frame is its reference pose, so one
+whose idle is a run of its own needs no plain `<Name>.svg`. A name that is also an
+enemy's warns, since the two would share one set of sprites.
+
+Adding one needs no code: the art in its folder, an entry in
+`config/npc-assets.json`, and a level design that spawns it. Where they stand,
+what they do and what they say are in [npcs.md](npcs.md).
 
 ## The player
 
@@ -223,7 +252,8 @@ level design recolors gets a page: every frame of every animation, as drawn
 beside recolored, with the file name under it. A frame with no layer for a part
 says so ("keeps as drawn: left-vest") and has an orange border, and the line at
 the top lists those files. Left and Right change the character. The player has a
-page too, as drawn, since nothing recolors the player yet. The address keeps the
+page too, as drawn, since nothing recolors the player yet, and so has each friendly
+and neutral character, on the Friendly and Neutral tabs. The address keeps the
 test and page (`renders.html?test=level-design&page=1`), so a link opens the same
 page. P, Escape or the pause button at the top right pause it with the game's
 pause menu: **EXIT** goes back to **DEBUG MODES** with **DEBUG RENDER**

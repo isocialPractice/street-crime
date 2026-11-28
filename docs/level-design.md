@@ -65,6 +65,12 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
           { "enemy": "SassyGirl", "count": 2, "re-render": 1, "render": { "dress": "dark-gray" } }
         ]
       }
+    },
+    "friendly": {
+      "bar-staff": { "in": "bad-bar", "pool": ["BadBartender"], "then": "pace" }
+    },
+    "neutral": {
+      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" }
     }
   },
   "cases": {
@@ -78,11 +84,38 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
   "restricted": {
     "import-export-warehouse": { "until": "case:enemies-defeated", "type": "condition" }
   },
+  "talk": {
+    "BadBartender": {
+      "greet": "What'll it be? The drinks are bad. The advice is free.",
+      "ask": [
+        {
+          "say": "What goes on at the warehouse?",
+          "reply": "Import, export. Mostly trouble. Touch that parking gate and the crew inside comes out swinging."
+        },
+        {
+          "say": "Anything in there worth taking?",
+          "reply": "A brass key with a paper tag. Walk out with it and their friends come looking for you. Leave it, and nobody bothers to chase you."
+        },
+        {
+          "say": "Why call it the Bad Bar?",
+          "reply": "Bad drinks, bad lights, worse regulars. The sign cost less than a new name."
+        }
+      ],
+      "bye": { "say": "That is all.", "reply": "Watch yourself out there." }
+    },
+    "neutral": [
+      "Scram.",
+      "New around here?",
+      "This place is trouble.",
+      "Watch out around here. A lot of crime on these streets."
+    ]
+  },
   "states": {
     "initial": {
       "svg": "loads",
       "set": { "start": true, "has-gate": true, "enemies-defeated": false },
       "player": { "spawn": "left", "after": 2, "animation": "walk", "inventory": "empty", "health": "full" },
+      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }],
       "next": [{ "on": "break:parking-gate-arm", "to": "gate-breaks" }]
     },
     "gate-breaks": {
@@ -148,7 +181,8 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
 Read as a story:
 
 1. **initial.** Two seconds after the level loads, the player walks in from the
-   left. The warehouse is locked.
+   left. The warehouse is locked. The bar's people are set going: the bartender
+   and two regulars are there the first time the player walks into the bar.
 2. Breaking the parking gate arm moves the level to **gate-breaks**. The warehouse
    door's glass and handles slide apart, and the warehouse crew, defined once under
    `groups`, walks out 0.8 s apart: a JumpingJunkie, a CrimeGuy and a CrimeGuy with
@@ -179,6 +213,13 @@ Read as a story:
 In this file the warehouse stays locked until its crew is beaten, so the two rows
 with that crew standing do not happen; they show what the keys can do.
 
+In the bar, at any time, the bartender paces behind the counter and the two
+regulars wander. Talking to the bartender (E: TALK beside him, or TALK on the
+command line) opens a conversation of three questions and a way out; his answers
+are hints about the gate and the key. A regular says one of four lines. Talking
+moves no state on, and neither the bartender nor the regulars are ever counted
+by `alive`, so the warehouse's lock never waits on them.
+
 ## Top-level keys
 
 | Key | Required | Is |
@@ -189,7 +230,8 @@ with that crew standing do not happen; they show what the keys can do.
 | `groups` | no | spawn groups defined once, for states to spawn by name (see [Groups](#groups)) |
 | `cases` | no | named flags, each a starting true or false or a condition to follow (see [Cases](#cases)) |
 | `restricted` | no | unlock conditions for `RESTRICTED-<name>` layers, keyed by `<name>` |
-| `look` | no | what LOOK on the command line says about things, by layer name ([inventory.md](inventory.md#names-and-the-designs-look)) |
+| `look` | no | what LOOK on the command line says about things, by layer name ([inventory.md](inventory.md#names-and-the-designs-look)), or about a friendly or neutral character, by group or character name |
+| `talk` | no | what friendly and neutral characters say when the player talks to them (see [Talk](#talk)) |
 | `states` | yes | the states, keyed by name |
 
 ## States
@@ -214,7 +256,7 @@ Each state is an object. Entering one does these, in order:
 | `player` | see [Player](#player) |
 | `spawn` | a list of spawn groups, see [Spawn groups](#spawn-groups) |
 | `animate-layers` | a list of layers of the art to slide, see [Moving layers](#moving-layers) |
-| `characters` | `friendly` and `neutral`: **planned**, write `false` or leave out |
+| `characters` | how a draft writes friendly and neutral characters: write a spawn instead (see [Friendly and neutral groups](#friendly-and-neutral-groups)). `false` says there are none, and is read quietly |
 | `next` | a list of `{ "on": <trigger>, "when": { ... }, "to": <state> }`. The first to fire wins (see [Steps that branch](#steps-that-branch-when)) |
 
 A state with no `next` is where the level stays.
@@ -227,7 +269,7 @@ A trigger is `<kind>:<name>`. There are four sorts:
 | --- | --- | --- |
 | Level events | `animate`, `break`, `enter`, `exit`, `interact`, `event`, `locked`, `unlock`, `lock` | when the level reports it (see [level-naming.md](level-naming.md#events-a-level-reports)) |
 | Director events | `spawn:<group>`, `defeated:<group>`, `fled:<group>`, `arrive:<state>` | when the level design reports it (see [Reports](#reports)) |
-| Player events | `take:<item>`, `use:<item>`, `drop:<item>`, `combine:<item>`, `look:<name>`, `talk:<name>` | every time the player does it ([inventory.md](inventory.md#what-a-level-design-reads)) |
+| Player events | `take:<item>`, `use:<item>`, `drop:<item>`, `combine:<item>`, `look:<name>`, `talk:<name>` | every time the player does it ([inventory.md](inventory.md#what-a-level-design-reads)). `talk:<group>` is also reported by E: TALK beside a friendly or neutral character |
 | Conditions | `case:<name>`, `state:<name>` | while that case is true, or once that state has been entered |
 
 How they fire depends on where they are written:
@@ -294,6 +336,10 @@ Ops: `=` (also `==`), `!=`, `<`, `<=`, `>`, `>=`.
 makes it 0, and neither does the moment before a crew's first member comes out.
 A group that has not started is not in play, so a crew waiting for a later state
 never keeps a door shut.
+
+Friendly and neutral characters are never counted: they are people in a scene,
+not a crew to beat. A condition that counts `alive:<group>` or `fled:<group>` of
+such a group is warned about, since it never counts anyone.
 
 When a case **becomes true** the level reports `case:<name>` (cases that start true
 are reported as the level starts), so a checklist row or a trigger can wait on a
@@ -380,17 +426,18 @@ was stored.
 | Key | Required | Is |
 | --- | --- | --- |
 | `group` | yes | the group's name, used by `spawn:<group>`, `defeated:<group>` and `fled:<group>`, and the group under `groups` it spawns, if there is one |
-| `type` | yes, unless the group is under `groups` | `enemy` (friendly and neutral characters are **planned**) |
-| `from` | yes, here or in the group | the layer they come out of, as a path, or `edges`: from just off the view's left and right edges, taking turns |
+| `type` | yes, unless the group is under `groups` | `enemy`, a crew to beat, or `friendly` or `neutral`, people who do not fight (see [Friendly and neutral groups](#friendly-and-neutral-groups)) |
+| `from` | for enemies, here or in the group | the layer they come out of, as a path, or `edges`: from just off the view's left and right edges, taking turns. A friendly or neutral group may leave it out |
+| `in` | no | the `ENTERABLE` or `RESTRICTED` whose interior the group is in, such as `bad-bar`. It waits until the player is inside, and its `from` is a layer there. Left out: the scene the player is in when the state starts |
 | `count` | no | how many. Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool |
 | `pick` | no | `random` (default): from the pool without repeats until it runs out. `in-order`: the pool's entries in turn |
-| `pool` | no | the enemies to pick from, see [Pool entries](#pool-entries). Default: every enemy that is not a sub-boss or boss and has artwork |
+| `pool` | no | the enemies to pick from, see [Pool entries](#pool-entries). Default: every enemy that is not a sub-boss or boss and has artwork. A friendly or neutral group's pool names characters |
 | `order` | no | the order they come out in, see [Order](#order) |
 | `animation` | no | `walk` (default): walk in before fighting. `idle`: appear in place |
 | `after` | no | seconds after entering the state before the first one |
 | `every` | no | seconds between the rest. 0 or left out: all at once. Also read when written `timeout`, with a note |
-| `then` | no | `fight` (default), or `flee`: once in, they stand a moment, then run off the nearer edge of the view and are gone |
-| `inherit` | no | `true`: bring back the members of this group's last spawn still standing, with the health they had, instead of new ones |
+| `then` | no | for enemies, `fight` (default), or `flee`: once in, they stand a moment, then run off the nearer edge of the view and are gone. For friendly and neutral groups, `pace`, `wander` or `stand` |
+| `inherit` | no | `true`: bring back the members of this group's last spawn still standing, with the health they had, instead of new ones. Enemy groups only |
 
 Out of a layer, each enemy appears at its foot and walks down onto the ground
 below it, in lanes (middle, left, right, further left, further right; a sixth and
@@ -400,6 +447,12 @@ inside the view, at the player's depth. An enemy cannot be hit until it arrives,
 then its fighting starts. A group only spawns while the player is in the scene its
 layer is in: if they are inside a building, the group waits for them to come back
 out.
+
+A group with `in` lives in that building's interior. Its timer waits until the
+player goes in, and its `from` is found there the first time they do; a layer that
+is not there either is said once, and nobody comes out. The interior is only read
+when its door is first used, so the checks before play do not look for an `in`
+group's `from` in the level SVG.
 
 The level reports `spawn:<group>` when the first one appears, and, once all of them
 have appeared and are beaten or gone, `defeated:<group>`, or `fled:<group>` if any
@@ -503,6 +556,119 @@ version 1 file is told the object to write instead.
   than it walks (**Run Speed**, 1.6 times), and be gone. They cannot be hit while
   they stand or run. TALK on the command line gets a rude answer from them.
 
+### Friendly and neutral groups
+
+`"type": "friendly"` and `"type": "neutral"` bring people who do not fight: a
+shopkeeper behind a counter, a diner's regulars. They are characters from
+`config/npc-assets.json`; what each one does, and how its art and its area are
+made, is in [npcs.md](npcs.md).
+
+```json
+"groups": {
+  "friendly": {
+    "shop-staff": { "in": "corner-shop", "pool": ["ShopClerk"], "then": "pace" }
+  },
+  "neutral": {
+    "diner-regulars": { "in": "diner", "pool": ["DinerGuy", "DinerGal"], "then": "wander" }
+  }
+},
+"states": {
+  "quiet": { "spawn": [{ "group": "shop-staff" }, { "group": "diner-regulars" }] }
+}
+```
+
+| Key | For a friendly or neutral group |
+| --- | --- |
+| `pool` | character names from `config/npc-assets.json`, in any case, or `{ "character": "ShopClerk", "count": 2, "name": "clerk" }`. A character of the other type is warned about ("DinerGuy is neutral, not friendly"). Left out: every character of the group's type. `render` is **planned** for characters, and warns |
+| `count`, `pick`, `order` | as for enemies |
+| `in` | the interior they are in. Left out: the scene the player is in when the state starts |
+| `from` | left out: they are already **where the art puts them**, each at a different place in its own area (a `field-npc` layer that names it, else `#field`), when the player walks in. Given: a layer they walk in from, as enemies do, with `animation`, `after`, `every` and `order`. `edges` is for enemies only |
+| `then` | `pace` (friendly's default): back and forth along its area, stopping now and then, and coming over to a player who waits across from it. `wander` (neutral's default): walk, stop, idle, and now and then stand with another as if talking. `stand`: stay where it is. `fight` and `flee` stay enemy words, and `pace`, `wander` and `stand` are not an enemy group's: the other type's word is warned about |
+| `inherit` | not used: their members stay where they are for the run |
+
+**They stay.** Once out, a friendly or neutral group stays in its scene for the
+run, where it was, while the player comes and goes: only the scene the player is
+in moves, so walking back into the shop finds the clerk where he was left. They
+are kept apart from the enemy groups: `alive`, `defeated:` and `fled:` never count
+them, and a step waiting on `defeated:` or `fled:` of such a group is warned about,
+since they are never beaten and never run.
+
+**When they appear.** A group with `in` waits until the player is in that
+interior; the first time they are, its members are there (or start walking in,
+with a `from`). Started while the player is already there, they appear at once.
+`spawn:<group>` is reported when the first one appears.
+
+**Again.** A group started a second time while its members are still there keeps
+them, and adds no more. RESTART and `"reset": "level"` clear them with the rest of
+the run; the start state then brings them again, one of each.
+
+**Not in the fight.** Attacks pass through them, enemies pay them no mind, and
+nothing collides with them. The player talks to them instead: see [Talk](#talk).
+
+A draft writes them under a state's `characters`, `"characters": { "neutral":
+["DinerGuy", "DinerGal"] }`: it is converted into a spawn, with a note (see
+[Drafts](#drafts)). A version 1 file that still writes `characters` is told the
+spawn to write instead; `false` says there are none, and is read quietly.
+
+## Talk
+
+What a friendly or neutral character says when the player talks to it: E: TALK
+beside it, or TALK on the command line. A top-level key, beside `look`:
+
+```json
+"cases": { "asked-about-the-van": false },
+"talk": {
+  "ShopClerk": {
+    "greet": "Help you?",
+    "ask": [
+      { "say": "Seen anything odd tonight?", "reply": "A van out back. Engine running." },
+      { "say": "Whose van is it?", "reply": "Ask the diner crowd.", "set": { "asked-about-the-van": true } }
+    ],
+    "bye": { "say": "Just looking.", "reply": "Suit yourself." }
+  },
+  "neutral": ["Busy.", "Not now.", "Try the pie."]
+}
+```
+
+Each entry is keyed by a **group name**, else a **character name** (any case),
+else a **type** (`friendly`, `neutral`), and the most specific one wins: above, the
+clerk has his own conversation and every neutral character shares the lines.
+
+| Value | Is |
+| --- | --- |
+| a list of lines | one of them, picked at random, never the same twice running for that character |
+| `greet` | what the character says first |
+| `ask` | 1 to 3 questions, each `say` (the player's line) and `reply`. `set` gives cases (declared under the top `cases`) `true` or `false` when it is picked, so a design can move on from what the player asked: a step on `case:asked-about-the-van` fires once the window closes |
+| `bye` | the last choice, always there: its `say` and the character's `reply`, which closes the window. Esc picks it |
+
+**The conversation.** The greeting types out, with the speaker's name above it and
+their picture beside it; then the questions and the `bye` line, one per line (Up
+and Down, or the mouse, to choose; E, Enter, J or Space to pick). A question's reply
+types out with the question shown dim above it, then the choices come back, the
+ones asked dimmed and the first not yet asked picked. `bye` types its reply, and
+confirming closes the window.
+
+While it is open the character stops what it is doing, faces the player and keeps
+breathing in its idle; the player turns to face it; the rest of the game stands
+still under the window. Afterwards the character waits a second and goes back to
+what it was doing. Talking to one of two regulars standing together ends that,
+and the other goes back to wandering. Every talk reports `talk:<group>`.
+
+A character with no entry says a plain line: "They nod and get back to work." for a
+friendly one, "They ignore you." for a neutral one. The checks warn about it.
+
+LOOK names a character too ("There seems to be a shop clerk here."), and `look`
+can say what LOOK says about one, keyed by its group or character name.
+
+What is checked: `talk` is an object; each key a friendly or neutral group of the
+design, a character in `config/npc-assets.json` or a type ("did you mean
+shop-staff?"); each value a list of non-empty lines, or a conversation with
+`greet`, 1 to 3 `ask` entries each with `say` and `reply`, and `bye` with a `say`
+(without one, "That is all." is used); no other keys; a `say` longer than 48
+characters wraps onto a second line, and is warned about; `set` names declared
+cases with `true` or `false`; and a friendly or neutral group whose characters
+have nothing under `talk` gets a warning naming them.
+
 ## Moving layers
 
 ```json
@@ -571,7 +737,7 @@ What a level design adds to the events a level reports:
 | --- | --- |
 | `state:<name>` | a state is entered |
 | `case:<name>` | a case becomes true |
-| `spawn:<group>` | the first of a group appears |
+| `spawn:<group>` | the first of a group appears; for a friendly or neutral group, when its members are first there |
 | `defeated:<group>` | all of a group have appeared and the last has fallen, none having run off |
 | `fled:<group>` | all of a group have appeared and are beaten or gone, some having run off |
 | `arrive:<state>` | the player has finished coming on for that state |
@@ -581,7 +747,9 @@ What a level design adds to the events a level reports:
 
 What the player does is reported every time: `take:`, `use:`, `drop:` and
 `combine:` with items, and `look:` and `talk:` on the command line
-([inventory.md](inventory.md#what-a-level-design-reads)).
+([inventory.md](inventory.md#what-a-level-design-reads)). Talking to a friendly or
+neutral character, by E: TALK or TALK, reports `talk:<group>` every time, its
+group's name (or the character's, for one in no group).
 
 Every other report is sent once per run, except what can happen more than once,
 which is forgotten so it is heard again: a group starting again forgets its
@@ -608,6 +776,7 @@ then prints the whole file as version 1, ready to save over the draft.
 | `"spawn-animation"` | `"animation"` |
 | `"spawned"` | not needed: a player with a `spawn` comes on |
 | `"characters": { "enemy": {...} }` | a spawn group named `<state>-enemies` |
+| `"characters": { "neutral": ["DinerGuy", "DinerGal"] }` (or `"friendly"`) | a spawn group `{ "group": "<state>-neutral", "type": "neutral", "pool": ["DinerGuy", "DinerGal"] }`. One name is a pool of one, `true` every character of the type, and an object its spawn keys as they are; `false` is none |
 | `"assets": "random"` | `"pick": "random"` |
 | `"pick": ["CrimeGuy", ...]`, a list | `"pool": ["CrimeGuy", ...]`, with `"pick": "random"` |
 | `"timeout": "1s"` in a spawn or group | `"every": 1` |
@@ -647,6 +816,11 @@ case "k" "condition" counts item "kye", which is not in config/debug/items.json;
 restricted "vault" "type" is "conditional"; did you mean "condition"? use one of once, condition
 state "a" "reset" "brake:gate": write what to put back as <kind>:<name>, the kind one of break, animate, unlock, case; did you mean "break:"?
 state "orphan" is never reached from "initial"
+state "initial" spawn "bar-staff" "pool" #1: BarGuy is neutral, not friendly
+state "initial" spawn "bar-staff" "in" names "bad-barr", which is not an ENTERABLE- or RESTRICTED- of the level SVG; did you mean "bad-bar"?
+state "initial" spawn "bar-staff" "then" is "fight", which is an enemy group's; a friendly group can pace, wander, stand
+talk "bar-stafff": no friendly or neutral group of the design, character in config/npc-assets.json, or type is called "bar-stafff"; did you mean "bar-staff"?
+group "bar-regulars": BarGuy, BarGirl have nothing under "talk", so TALK gets "They ignore you."
 ```
 
 What is checked: every key and value, that `start` and every `to` are states, that
@@ -655,16 +829,21 @@ names a group, case, state or item that exists, that every trigger names somethi
 the level has, that every layer path finds a layer (and every moving layer can
 move), that every enemy exists, that every render's palettes exist and its parts are
 in the enemy's art (`<Name>.svg`), that every group under `groups` is spawned and
-every `order` name finds a member, that every `look` names a layer, and that every
-state can be reached. Item names are checked when the test names an item catalog.
+every `order` name finds a member, that every `look` names a layer or a character,
+and that every state can be reached. For friendly and neutral groups: that every
+character exists and is of the group's type, that `in` names an `ENTERABLE` or
+`RESTRICTED`, that `then` is one of the type's own words, that nothing waits on
+their `defeated:` or `fled:` or counts them with `alive`, and what they say
+([Talk](#talk)). Item names are checked when the test names an item catalog.
 A design with problems still runs as far as it can.
 
 With **Show Hitboxes** on, a box in the bottom-left corner shows the current state,
 every case (T or F, with the condition it follows), what is still locked, each
-spawn group's standing, to-come, down and fled counts, what the player carries, the
-player's entrance, and what was stored. Each area that moving layers are redrawn in
-has a dashed outline labelled `MOVES` and the layers' ids, and the console lists the
-moving layers and how far each goes.
+spawn group's standing, to-come, down and fled counts, each friendly and neutral
+group (its type and `then`, and how many are there or that it is waiting for its
+interior), what the player carries, the player's entrance, and what was stored.
+Each area that moving layers are redrawn in has a dashed outline labelled `MOVES`
+and the layers' ids, and the console lists the moving layers and how far each goes.
 
 The same checks run without a browser, with the game's own code, and print the same
 status line:
@@ -677,6 +856,9 @@ node scripts/checkLevelDesign.js theStreets --matrix   # and what every action d
 `--matrix` plays the design over what the files say and reports the gaps a
 validator cannot see: an action that moved the level on and does nothing the second
 time, a state that can get stuck, a state never entered, a step that never fires.
+Friendly and neutral groups are people in a scene, never a crew to beat: talking to
+one where it is says something, so it is never a gap, and a question with `set` is
+an action of its own, written `ask <group> #<n>`, that can move the design on.
 See [level-design-skill.md](level-design-skill.md#the-checks).
 
 The schema and the game's own list of words are kept in step by a check, which also
@@ -689,7 +871,10 @@ node scripts/checkLevelDesignVocab.js
 ## Planned
 
 - loading real stages through `config/levels.json`, carrying `store`d values between levels
-- friendly and neutral characters
+- friendly characters who follow the player, neutral ones who run from a fight, and
+  a state taking a group away (more `then` words)
+- questions shown only `when` a case holds, conversations that change by state, and
+  items given or taken by talking
 - `svg` actions that show and hide layers by path
 - `extends`, for states shared between levels
 - rosters: picking enemies by tier, not only by id

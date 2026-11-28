@@ -34,6 +34,7 @@ const GAME_FILES = [
     'js/sprites/loader.js',
     'js/sprites/enemies.js',
     'js/sprites/variants.js',
+    'js/sprites/npcs.js',
     'js/level/svg-scenes.js',
     'js/level/level-map.js',
     'js/core/canvas.js',
@@ -42,6 +43,7 @@ const GAME_FILES = [
     'js/entities/inventory.js',
     'js/entities/items.js',
     'js/entities/enemy.js',
+    'js/entities/npc.js',
     'js/level/data.js',
     'js/level/level-runtime.js',
     'js/level/level-design.js',
@@ -198,6 +200,7 @@ function createGameContext({ root = process.cwd(), files = {} } = {}) {
     // The enemy art warm-up starts as enemies.js loads and waits on image
     // decodes that never come; nothing here waits on it.
     vm.runInContext('if (typeof ENEMY_CHARS_READY !== "undefined") ENEMY_CHARS_READY.catch(() => {});', ctx);
+    vm.runInContext('if (typeof NPC_CHARS_READY !== "undefined") NPC_CHARS_READY.catch(() => {});', ctx);
     vm.runInContext(MEASURING_STAND_INS, ctx, { filename: 'scripts/lib/gameContext.js (stand-ins)' });
     // What the game wrote while loading is its own business, not the check's.
     notes.length = 0;

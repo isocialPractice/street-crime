@@ -51,6 +51,11 @@ fight. The browser console warns if a named file cannot be found.
   all of its frames.
 - **A brand new enemy:** the art and config work the same way, plus one line of
   stats in `js/entities/enemy.js`; see [character-assets.md](character-assets.md#adding-a-new-enemy).
+- **A character who does not fight:** export a diner regular's frames into
+  `assets/characters/neutral/` (`DinerRegular.svg`, `DinerRegular_walk_0.svg`, ...)
+  and give it an entry in `config/npc-assets.json`, with `"type": "neutral"` and
+  its `idle` and `walk`. No code is needed; a level design spawns it and says what
+  it does and says. See [npcs.md](npcs.md).
 - **Recolor a part:** name the part's tone layers (`jacket-light`, `jacket-mid`,
   `jacket-dark`), then spawn `{ "enemy": "CrimeGuy", "render": { "jacket": "gray" } }`
   from a level design's pool; see [character-assets.md](character-assets.md#recoloring-parts).

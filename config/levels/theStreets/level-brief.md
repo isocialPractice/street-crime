@@ -10,7 +10,8 @@ The player starts: walking in from the left, two seconds after the level loads.
 
 ## Places
 
-- The bar: always open.
+- The bar: always open. Its bartender and two regulars are there whenever the
+  player walks in, from the start of every run.
 - The warehouse: locked until nobody is left to beat; locked again while a crew
   stands outside it.
 
@@ -21,6 +22,11 @@ The player starts: walking in from the left, two seconds after the level loads.
   by one.
 - Response crew: four, a JammingJabber, a BadGirl and two SassyGirls (one in dark
   gray), in from both edges of the view at once.
+- Bar staff: the BadBartender, behind the counter from the start, pacing up and
+  down it and stopping now and then; he comes over to a player who waits at the
+  counter. He never fights.
+- Bar regulars: a BarGuy and a BarGirl, in the room from the start, wandering,
+  idling, and now and then standing together as if talking. They never fight.
 
 ## Things
 
@@ -43,12 +49,24 @@ B6. The response crew ran off, then leaving the bar: nothing changes. The gate
 B7. Both crews beaten, then leaving the bar: the screen fades and the level
     starts over at B1, the gate whole and the warehouse locked again.
 
+In the bar, at any time: TALK to the bartender (E: TALK beside him, or TALK on
+the command line) and he greets the player and answers up to three questions,
+with a way out of the conversation always there. His answers are hints the
+level keeps: touching the parking gate brings the warehouse crew (B2), and
+walking out with the key brings a crew that fights, without it one that runs
+(B4, B5). TALK to a regular and they say one of four lines, never the same
+twice running. Talking moves no beat on.
+
 ## Again and again
 
 - Walking out of the warehouse: every time, until the response crew has been
   fought (B4 with the key, B5 without).
 - The key: taken once, and it stays taken for the run.
 - The gate: breaks once a run; only the level starting over (B7) mends it.
+- Talking: every time, as often as the player likes; the bartender's questions
+  can be asked again, and nothing in the level changes.
+- The bar's people: there for the whole run, where they were when the player
+  last left the bar; the level starting over (B7) brings them back, one of each.
 
 ## Nothing on purpose
 
@@ -66,9 +84,10 @@ B7. Both crews beaten, then leaving the bar: the screen fades and the level
 
 ## Test
 
-SANDBOX TEST `level-design`: its checklist ticks each beat in order. Walking out
-of the warehouse twice without the key, then with it, brings the crew each time
-(running, running, fighting). `.tmp/response-check.js` plays that, and going in
+SANDBOX TEST `level-design`: its checklist ticks each beat in order, and the
+bar's people whenever the player goes in: the bartender there, a talk to him and
+a talk to a regular. Walking out of the warehouse twice without the key, then
+with it, brings the crew each time (running, running, fighting). `.tmp/response-check.js` plays that, and going in
 while the last of the warehouse crew is still on the ground.
 
 ## Built as
@@ -82,3 +101,4 @@ while the last of the warehouse crew is still on the ground.
 | B5 | `response-flees` | on `exit:import-export-warehouse` otherwise, in the same two states; `then` `flee` |
 | B6 | `response-flees` | no step on `exit:bad-bar` when `warehouse-crew-down`: the state stays |
 | B7 | `replay` | `response-fights` on `exit:bad-bar` when both crews are down; `reset` `level` |
+| The bar's people | `initial` | `spawn` `bar-staff` (friendly, `pace`) and `bar-regulars` (neutral, `wander`), both `in` `bad-bar`; `talk` for `BadBartender` and `neutral` |

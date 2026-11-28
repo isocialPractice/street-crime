@@ -28,6 +28,12 @@
           { "enemy": "SassyGirl", "count": 2, "re-render": 1, "render": { "dress": "dark-gray" } }
         ]
       }
+    },
+    "friendly": {
+      "bar-staff": { "in": "bad-bar", "pool": ["BadBartender"], "then": "pace" }
+    },
+    "neutral": {
+      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" }
     }
   },
   "cases": {
@@ -41,11 +47,38 @@
   "restricted": {
     "import-export-warehouse": { "until": "case:enemies-defeated", "type": "condition" }
   },
+  "talk": {
+    "BadBartender": {
+      "greet": "What'll it be? The drinks are bad. The advice is free.",
+      "ask": [
+        {
+          "say": "What goes on at the warehouse?",
+          "reply": "Import, export. Mostly trouble. Touch that parking gate and the crew inside comes out swinging."
+        },
+        {
+          "say": "Anything in there worth taking?",
+          "reply": "A brass key with a paper tag. Walk out with it and their friends come looking for you. Leave it, and nobody bothers to chase you."
+        },
+        {
+          "say": "Why call it the Bad Bar?",
+          "reply": "Bad drinks, bad lights, worse regulars. The sign cost less than a new name."
+        }
+      ],
+      "bye": { "say": "That is all.", "reply": "Watch yourself out there." }
+    },
+    "neutral": [
+      "Scram.",
+      "New around here?",
+      "This place is trouble.",
+      "Watch out around here. A lot of crime on these streets."
+    ]
+  },
   "states": {
     "initial": {
       "svg": "loads",
       "set": { "start": true, "has-gate": true, "enemies-defeated": false },
       "player": { "spawn": "left", "after": 2, "animation": "walk", "inventory": "empty", "health": "full" },
+      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }],
       "next": [{ "on": "break:parking-gate-arm", "to": "gate-breaks" }]
     },
     "gate-breaks": {

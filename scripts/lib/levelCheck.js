@@ -125,6 +125,10 @@ function __levelLayers(map, withNames) {
         animations: map.animations.map(anim => ({ id: anim.id, asset: anim.assetName, object: anim.object, frames: anim.frames.length })),
         holes: map.holes.map(hole => hole.id),
         reserved: map.reserved.map(entry => ({ id: entry.id, label: entry.label })),
+        effects: (map.effects || []).map(effect => ({
+            id: effect.id, name: effect.name, label: effect.label, effect: effect.effect, args: effect.args,
+        })),
+        npcFields: (map.npcFields || []).map(area => ({ id: area.id, label: area.label, who: area.who })),
         moved: map.layers.map(layer => ({ id: layer.id, name: layer.name, paths: layer.paths })),
         names: withNames ? [...map.ids] : undefined,
         nameCount: map.ids.length,

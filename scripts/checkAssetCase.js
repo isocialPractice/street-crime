@@ -15,6 +15,8 @@
 //   - each enemy's art: ENEMY_DEFS "img" names, and every suffix in
 //     config/enemy-assets.json resolved the way the loader does (literal file,
 //     then the numbered run from _0), plus the player reactions enemies apply
+//   - each friendly and neutral character's art, every suffix in
+//     config/npc-assets.json resolved the same way in assets/characters/<type>/
 //   - files whose case git has recorded differently from the disk, which a
 //     case-only rename on Windows leaves behind and which deploy under the old name
 //
@@ -145,6 +147,20 @@ for (const [enemy, entry] of Object.entries(enemyEntries)) {
             if (checkPath(enemyFile(base), `config/enemy-assets.json ${enemy}.${key}`) === 'missing') {
                 checkPath(enemyFile(`${base}_0`), `config/enemy-assets.json ${enemy}.${key}`);
             }
+        }
+    }
+}
+
+// Friendly and neutral art, resolved as js/sprites/npcs.js does
+const npcConfig = JSON.parse(fs.readFileSync('config/npc-assets.json', 'utf8'));
+for (const [name, entry] of Object.entries(npcConfig.characters || {})) {
+    const npcFile = base => `assets/characters/${entry.type}/${base}.svg`;
+    const animations = { ...(npcConfig.defaults?.animations || {}), ...(entry.animations || {}) };
+    for (const [state, anim] of Object.entries(animations)) {
+        const where = `config/npc-assets.json ${name}.${state}`;
+        for (const suffix of anim.suffixes || []) {
+            const base = suffix ? `${name}_${suffix}` : name;
+            if (checkPath(npcFile(base), where) === 'missing') checkPath(npcFile(`${base}_0`), where);
         }
     }
 }

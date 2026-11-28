@@ -18,7 +18,8 @@
   - Config system to map interactable background elements i.e.
     - [x] Open door: `ENTERABLE-<name>` / `ENTER-building` in the level SVG (see [Level Map](#level-map))
     - [ ] Climb something
-    - [ ] Talk to friendly character
+    - [x] Talk to friendly character: the code side, E: TALK and TALK opening a
+      conversation the level design writes ([docs/npcs.md](docs/npcs.md))
 - [ ] Add weapons
   - Create graphics
 
@@ -139,6 +140,10 @@
 - [x] Spawns from the view's `edges`, crews that come back with their health (`inherit`) or run off (`"then": "flee"`)
 - [x] `INVENTORY-` items to take and `REQUIRE-item-` locks, with the inventory, the item screen and the Ctrl+I command line ([docs/inventory.md](docs/inventory.md))
 - [x] Sandbox steps 8 to 10, and the real `theStreets` design rewritten from its shorthand: the key in the warehouse decides whether the response crew fights or runs
+- [x] Layer names with arguments, read from `data-name` then the id: `ANIMATE.opacity(...)` blinks and flickers, `ANIMATE.rotate(...)` swings and spins, on any layer, drawn in the same slabs as moved layers ([docs/level-naming.md](docs/level-naming.md#names-with-arguments))
+- [x] `field-npc(...)` areas only the characters they name stand in
+- [x] Friendly and neutral characters (`config/npc-assets.json`, `js/entities/npc.js`): the Bad Bar's bartender paces behind the counter and comes over to talk, its two regulars wander and chat; E: TALK and a conversation from the design's `talk` ([docs/npcs.md](docs/npcs.md))
+- [x] Sandbox step 12 (`design-12-bar`), and the Bad Bar's people in the real `theStreets` design
 - [ ] `ENTER-vehicle` handler: a different movement mode while driving (recognised and stubbed today)
 - [ ] Load a level from its folder through `config/levels.json` (still reports "not built yet"), using the level map and its `level-design.json` through `LevelDirector`, the way the sandbox's `level-design` test does; hand `store`d health on to the next level
 - [ ] Draw tall breakables in correct depth order (the gate arm sorts by its bottom edge)
@@ -146,6 +151,7 @@
 - [ ] Art: trim `#field` in `level-theStreets.svg` to the 2915-unit viewBox (it runs to x 13113)
 - [ ] Art: outline the BAD BAR sign text and its three frames (Myriad Pro is not available to browsers)
 - [ ] Art: replace the placeholder `enterables/badBar.svg` with the bar's interior, with an `ENTER-exit` at its door
+  - The interior is drawn (one screen, with its effects and the bartender's `field-npc`); it has no `ENTER-exit` yet, so its way out is the left edge
 - [ ] Art: if the gate should seal the lot until it breaks, extend the arm or add `negative-space` (there is room past it above and below)
 - [ ] Art (optional): `parking-gate-arm_damaged.svg` and `parking-gate-arm_broken.svg` in `theStreets/objects/`
 - [ ] Art: replace the placeholder `enterables/import-export-warehouse.svg` (a copy of the bar's placeholder) with the warehouse interior, with an `ENTER-exit` at its door
@@ -301,6 +307,12 @@ in `scripts/`:
 - [ ] Add a stagger mechanic — consecutive hits without pause briefly stun the enemy
 - [ ] Give the player a health regeneration tick when standing idle for 5+ seconds out of combat
 - [ ] Add crowd-cheer voice lines or grunt sound effects triggered by high combo counts
+- [ ] Draw characters at their authored heights
+  - **Issue**: A character's standing pose is drawn at the size the browser gives
+    its SVG, whatever height it was drawn at, so the Bad Bar's BarGirl and its
+    bartender (120 units) stand as tall as CrimeGuy and BarGuy (134).
+  - **Goal**: One scale for every character from the art's units, so a shorter
+    character is drawn shorter, with every enemy's hit box checked against it.
 
 ---
 
@@ -349,6 +361,7 @@ in `scripts/`:
 - [ ] Add a crate-smash sound effect and a health-pickup chime
 - [ ] Implement a master volume slider and mute toggle in the pause menu
 - [ ] Add footstep sounds that vary by surface (concrete, metal grate, wood)
+- [ ] Sound and voices for talking: a blip as a friendly or neutral character's text types out, and a voice per character
 
 ---
 
@@ -605,11 +618,63 @@ Intent: a level is art plus one design file, with no code.
     check what it writes with `node scripts/checkLevelDesign.js <test> --matrix`,
     and fix anything in `skills/level-design/` that one agent reads differently.
   - From: Level Design Config
-- [ ] Friendly and neutral characters in a design
+- [x] Friendly and neutral characters in a design
   - **Issue**: `characters.friendly` and `characters.neutral` are reserved and
     must be `false`; `assets/characters/friendly/` and `neutral/` are empty.
   - **Goal**: Spawned like enemy groups, with what they do (talk, follow, flee)
     set in the design, and reports a design can wait on.
+  - **Done** (2026.11.27): spawn types `friendly` and `neutral`, with `in`, `from`
+    left out for where the art puts them, `then` `pace`, `wander` or `stand`, kept
+    per scene for the run and never counted by `alive`; `talk` lines and
+    conversations whose questions can `set` cases; `spawn:<group>` and
+    `talk:<group>` reports ([docs/npcs.md](docs/npcs.md)). Following and fleeing
+    are the item below.
+  - From: Level Design Config
+- [ ] Friendly and neutral characters who follow or flee
+  - **Issue**: A friendly or neutral group can `pace`, `wander` or `stand`. None
+    follows the player, none runs from a fight or reacts to being near one, and
+    no state can take a group away again.
+  - **Goal**: More `then` words (`follow`, `flee`), a neutral character that
+    reacts to a fight in its scene, and a state that removes a group; the
+    vocabulary, schema, validator and matrix learn them together.
+  - From: Level Design Config
+- [ ] Recolor friendly and neutral characters
+  - **Issue**: A friendly or neutral pool entry's `render` warns "planned": their
+    frames are drawn as they are, and a recolor would need a base frame such as
+    `BadBartender.svg`, which the bartender does not have.
+  - **Goal**: `render` and `re-render` for characters, as for enemies, with the
+    render view's Friendly and Neutral tabs showing them recolored.
+  - From: Level Design Config
+- [ ] Questions shown only when cases hold
+  - **Issue**: A conversation's questions are all there every time; a design can
+    move on from a question (`set`), but cannot show one only once a case holds,
+    change what a character says from state to state, or give or take an item.
+  - **Goal**: A question's `when`, `talk` entries by state, and items given or
+    taken by a question, each checked by the validator and counted in the matrix.
+  - From: Level Design Config
+- [ ] A `field-npc` area inside `#field`
+  - **Issue**: A `field-npc` area has to sit outside `#field`, which is what keeps
+    the player out of it; one inside it warns.
+  - **Goal**: An area inside `#field` that is a hole for everyone it does not
+    name, so a character can have a corner of the room to itself.
+  - From: Level Design Config
+- [ ] More layer effects
+  - **Issue**: `ANIMATE.` takes `opacity` and `rotate`, one effect a layer, and an
+    effect inside another warns and is not drawn.
+  - **Goal**: Effects inside effects, and more of them (scale, a sliding loop,
+    color), in `LEVEL_MAP_EFFECTS` with their checks.
+  - From: Level Design Config
+- [ ] Art: the Bad Bar's bathroom door as an `ENTERABLE-` of its own
+  - **Issue**: `door-bathroom` in `enterables/badBar.svg` is ordinary art.
+  - **Goal**: An `ENTERABLE-` with an `ENTER-building` and an interior, if the
+    level wants one.
+  - From: Level Design Config
+- [ ] Art: rename the Bad Bar's `ligt-bulb` layers to `light-bulb`
+  - **Issue**: The bulbs' layers are spelled `ligt-bulb` throughout, which shows in
+    report names (`animate:ligt-bulb-light-3`).
+  - **Goal**: A find and replace with `scripts/renameSelectedLayers.jsx` (`ligt`
+    to `light`, Include nested layers); the reports and checklist rows change
+    with it.
   - From: Level Design Config
 - [ ] Doors that open when someone comes out
   - **Issue**: A design can now slide a door open with `"animate-layers"` (the

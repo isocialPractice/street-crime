@@ -382,6 +382,12 @@ const _DEBUG_FOCUS_ROWS = {
         { key:'lookRange',            label:'Look Range (px)',    min:0,   max:200, step:1    },
         { key:'talkRange',            label:'Talk Range (px)',    min:0,   max:600, step:10   },
         { key:'levelAnimateFPS',      label:'Animate FPS',        min:1,   max:30,  step:1    },
+        { key:'levelRotateCycle',     label:'Swing Cycle (s)',    min:0.4, max:10,  step:0.1  },
+        { section: 'FRIENDLY AND NEUTRAL CHARACTERS' },
+        { key:'npcIdleFPS',           label:'Idle FPS',           min:1,   max:12,  step:1    },
+        { key:'npcWalkFPS',           label:'Walk FPS',           min:1,   max:20,  step:1    },
+        { key:'npcTalkReach',         label:'Talk Reach (px)',    min:20,  max:240, step:5    },
+        { key:'npcTalkDepth',         label:'Talk Depth (px)',    min:8,   max:120, step:2    },
     ],
 };
 
@@ -517,7 +523,7 @@ function exportObjects() {
         'objBlockDepthExpand','objCollisionRange','objCollisionOverlap','objCollisionDepthTol',
         'objBreakDropChance','objBreakHits','objHitShakeTime','objHitShakeDist',
         'objBreakFxCount','objBreakFxTime','pickupRange','pickupDepthTol',
-        'enterDepthTol','enterHoldTime','enterFadeTime','levelAnimateFPS',
+        'enterDepthTol','enterHoldTime','enterFadeTime','levelAnimateFPS','levelRotateCycle',
     ];
     const out = {};
     for (const k of OBJ_KEYS) if (k in CFG) out[k] = CFG[k];

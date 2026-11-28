@@ -1,0 +1,35 @@
+{
+  "$schema": "../../schema/level-design.schema.json",
+  "version": 1,
+  "start": "initial",
+  "cases": {
+    "asked-about-key": false
+  },
+  "talk": {
+    "BadBartender": {
+      "greet": "What'll it be?",
+      "ask": [
+        { "say": "What goes on at the warehouse?", "reply": "Trouble, mostly." },
+        { "say": "Seen a key around?", "reply": "Ask the crew. Bring a crowbar.", "set": { "asked-about-key": true } }
+      ],
+      "bye": { "say": "That is all.", "reply": "Watch yourself." }
+    },
+    "neutral": ["Scram.", "New around here?"]
+  },
+  "states": {
+    "initial": {
+      "svg": "loads",
+      "player": { "spawn": "left", "animation": "walk" },
+      "spawn": [
+        { "group": "bar-staff", "type": "friendly", "in": "bad-bar", "pool": ["BadBartender"], "then": "pace" },
+        { "group": "bar-regulars", "type": "neutral", "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" }
+      ],
+      "next": [
+        { "on": "case:asked-about-key", "to": "tipped-off" }
+      ]
+    },
+    "tipped-off": {
+      "svg": "none"
+    }
+  }
+}

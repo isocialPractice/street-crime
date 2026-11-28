@@ -251,15 +251,150 @@ function levelLayerEase(type, p) {
     return (LEVEL_LAYER_EASES[type] || LEVEL_LAYER_EASES.linear)(Math.max(0, Math.min(1, p)));
 }
 
+// ── Effects (ANIMATE.opacity(...), ANIMATE.rotate(...)) ───────────────────────
+// What one effect shows at a time t, in seconds of wall clock, as ANIMATE-
+// frames are: a lamp keeps swinging under the pause screen. The map read the
+// effect (js/level/level-map.js); its slab draws it (LevelLayerSlab below).
+
+// No beat of a blink or flicker is shorter than this, whatever the fps: never
+// more than three flashes a second (WCAG 2.3.1).
+const LEVEL_EFFECT_MIN_BEAT = 1 / 6;
+
+// A flicker's beats come in a run this long, drawn once per layer and fps,
+// then played over and over.
+const LEVEL_EFFECT_FLICKER_BEATS = 12;
+
+// levelEffectSettings - how one effect plays in a stage, as { fps, duration }.
+// Its own arguments come first (fps:, duration:), then the stage's
+// levelMap.animate entry for its name, then "default", then CFG, the way
+// ANIMATE- frames read theirs.
+function levelEffectSettings(stageData, effect) {
+    const config = stageData?.levelMap?.animate || {};
+    const settings = { ...config.default, ...config[effect.name] };
+    const given = value => (Number.isFinite(value) && value > 0 ? value : null);
+    return {
+        fps:      given(effect.args.fps) ?? given(settings.fps) ?? CFG.levelAnimateFPS,
+        duration: given(effect.args.duration) ?? given(settings.duration) ?? CFG.levelRotateCycle,
+    };
+}
+
+// levelEffectReducedMotion - whether the player asked for less motion, in
+// which case effects hold still at rest.
+function levelEffectReducedMotion() {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// levelSeededRandom - a small random seeded by text (mulberry32), so what it
+// draws is the same on every run and a check page can draw it too: how a
+// flicker's beats fall, how a bar's regulars wander (js/entities/npc.js).
+function levelSeededRandom(text) {
+    let seed = 2166136261;
+    for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
+    return () => {
+        seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+// levelEffectChanged - a layer's opacity after a change of amount points,
+// from base (both 0 to 100). A positive amount raises it, except on a layer at
+// 100, which cannot go higher, so there it lowers it; a negative one always
+// lowers. The result stays between 0 and 100.
+function levelEffectChanged(base, amount) {
+    const delta = amount > 0 && base >= 100 ? -amount : amount;
+    return Math.max(0, Math.min(100, base + delta));
+}
+
+const _levelEffectBeatCache = new WeakMap();
+
+// levelEffectBeats - an opacity effect's beats at an fps, as { frames, values,
+// total, beat }: frames[i] is how many frames beat i lasts, values[i] its
+// opacity in points, total the frames of the whole run, beat the plain beat.
+// A beat is 2/5 of the fps in whole frames, at least 1 and never under
+// LEVEL_EFFECT_MIN_BEAT. Beats alternate the layer's own opacity and the
+// changed one. One range value blinks: two even beats. Two flicker: each
+// change drawn between them, each beat half to one and a half beats long, from
+// a random seeded by the layer's id.
+function levelEffectBeats(effect, fps) {
+    let byFps = _levelEffectBeatCache.get(effect);
+    if (!byFps) _levelEffectBeatCache.set(effect, byFps = new Map());
+    if (byFps.has(fps)) return byFps.get(fps);
+
+    const base = (effect.baseOpacity ?? 1) * 100;
+    const range = effect.args.range || [0];
+    const least = Math.max(1, Math.ceil(fps * LEVEL_EFFECT_MIN_BEAT - 1e-9));
+    const beat = Math.max(least, Math.round(fps * 2 / 5));
+    const frames = [];
+    const values = [];
+    if (range.length < 2) {
+        frames.push(beat, beat);
+        values.push(base, levelEffectChanged(base, range[0]));
+    } else {
+        const random = levelSeededRandom(effect.id);
+        const lo = Math.min(range[0], range[1]);
+        const hi = Math.max(range[0], range[1]);
+        for (let i = 0; i < LEVEL_EFFECT_FLICKER_BEATS; i++) {
+            frames.push(Math.max(least, Math.round(beat * (0.5 + random()))));
+            values.push(i % 2 === 0 ? base : levelEffectChanged(base, lo + (hi - lo) * random()));
+        }
+    }
+    const beats = { frames, values, total: frames.reduce((sum, n) => sum + n, 0), beat };
+    byFps.set(fps, beats);
+    return beats;
+}
+
+// levelEffectOpacity - an opacity effect's opacity at time t, 0 to 1. The
+// clock is counted in whole frames, so it changes in hard steps.
+function levelEffectOpacity(effect, t, fps) {
+    const { frames, values, total } = levelEffectBeats(effect, fps);
+    let frame = Math.floor(t * fps) % total;
+    for (let i = 0; i < frames.length; i++) {
+        if (frame < frames[i]) return values[i] / 100;
+        frame -= frames[i];
+    }
+    return values[0] / 100;
+}
+
+// levelEffectAngle - a rotation's angle at time t, in degrees, clockwise
+// positive. both swings out and back either side, slow at the ends (0, +d, 0,
+// -d, 0); clock and counter swing out one way and back; 360 or more turns
+// round and round at a steady speed. One cycle lasts cycle seconds.
+function levelEffectAngle(effect, t, cycle) {
+    const degrees = effect.args.degrees || 0;
+    if (!(cycle > 0) || !degrees) return 0;
+    const phase = ((t / cycle) % 1 + 1) % 1;
+    const way = effect.args.direction === 'counter' ? -1 : 1;
+    if (degrees >= 360) return way * 360 * phase;
+    if (effect.args.direction !== 'clock' && effect.args.direction !== 'counter') {
+        return degrees * Math.sin(phase * Math.PI * 2);
+    }
+    return way * degrees * (1 - Math.cos(phase * Math.PI * 2)) / 2;
+}
+
+// levelEffectCycleSeconds - how long one full cycle of an effect takes: two
+// beats of a blink, a flicker's whole run, one swing or turn. 0 for a
+// rotation of 0 degrees, which never moves.
+function levelEffectCycleSeconds(effect, settings) {
+    if (effect.effect === 'rotate') return effect.args.degrees ? settings.duration : 0;
+    return levelEffectBeats(effect, settings.fps).total / settings.fps;
+}
+
 // LevelLayerSlab - one slab of moving layers (see "Moving layers" in
 // js/level/level-map.js): the art under them, each layer, and the art above
-// each, every image drawn into the slab's one world rect.
+// each, every image drawn into the slab's one world rect. A layer is a
+// design's moved layer, drawn offset, or one of the map's effects, drawn faded
+// or turned. scale is the map's, world px per unit of the art.
 class LevelLayerSlab {
-    constructor(slab) {
+    constructor(slab, effects = [], scale = { x: 1, y: 1 }) {
         this.rect    = slab.world;
         this.layers  = slab.layers;
         this.slices  = slab.slices.map(markup => (markup ? loadSvgImg(markup) : null));
         this.sprites = slab.sprites.map(markup => loadSvgImg(markup));
+        this.effects = new Map(effects.filter(effect => slab.layers.includes(effect.id))
+                                      .map(effect => [effect.id, effect]));
+        this.scale   = scale;
     }
 
     images() {
@@ -269,7 +404,9 @@ class LevelLayerSlab {
     // draw - over the background, in paint order. offsets maps a layer id to
     // { x, y }, how far it is from where the art draws it, in world px. A layer
     // never leaves the rect, since the rect was sized to the furthest it goes.
-    draw(offsets, offsetX) {
+    // clock is { t, still, settings(effect) }: the wall-clock time, whether
+    // effects hold at rest, and how each one plays.
+    draw(offsets, offsetX, clock = null) {
         const { x, y, w, h } = this.rect;
         const sx = x - offsetX;
         if (sx > W || sx + w < 0) return;
@@ -278,10 +415,47 @@ class LevelLayerSlab {
         };
         put(this.slices[0]);
         this.layers.forEach((id, i) => {
-            const offset = offsets?.get(id);
-            put(this.sprites[i], offset?.x || 0, offset?.y || 0);
+            const effect = this.effects.get(id);
+            if (effect) {
+                this._drawEffect(effect, this.sprites[i], sx, offsetX, clock);
+            } else {
+                const offset = offsets?.get(id);
+                put(this.sprites[i], offset?.x || 0, offset?.y || 0);
+            }
             put(this.slices[i + 1]);
         });
+    }
+
+    // _drawEffect - one effect's sprite, cut out at full opacity: at its own
+    // opacity or the beat's, and turned about its pivot in the art's own
+    // units, so a lamp keeps its shape although the game draws the art wider
+    // than it is drawn. A turned sprite is clipped to the slab's rect.
+    _drawEffect(effect, img, sx, offsetX, clock) {
+        if (!img || !img.naturalWidth) return;
+        const { y, w, h } = this.rect;
+        const still = !clock || clock.still;
+        const settings = clock ? clock.settings(effect) : null;
+        ctx.save();
+        if (effect.effect === 'opacity') {
+            ctx.globalAlpha *= still ? (effect.baseOpacity ?? 1) : levelEffectOpacity(effect, clock.t, settings.fps);
+        } else {
+            const angle = still ? 0 : levelEffectAngle(effect, clock.t, settings.duration);
+            if (angle) {
+                const { x: kx, y: ky } = this.scale;
+                const px = effect.pivotWorld.x - offsetX;
+                const py = effect.pivotWorld.y;
+                ctx.beginPath();
+                ctx.rect(sx, y, w, h);
+                ctx.clip();
+                ctx.translate(px, py);
+                ctx.scale(kx, ky);
+                ctx.rotate(angle * Math.PI / 180);
+                ctx.scale(1 / kx, 1 / ky);
+                ctx.translate(-px, -py);
+            }
+        }
+        ctx.drawImage(img, sx, y, w, h);
+        ctx.restore();
     }
 }
 
@@ -289,7 +463,10 @@ class LevelLayerSlab {
 // they are asked for and kept on the scene, as breakable sprites are.
 function levelSceneLayerSlabs(scene) {
     if (!scene?.map?.slabs?.length) return [];
-    if (!scene.layerSlabs) scene.layerSlabs = scene.map.slabs.map(slab => new LevelLayerSlab(slab));
+    if (!scene.layerSlabs) {
+        scene.layerSlabs = scene.map.slabs.map(slab =>
+            new LevelLayerSlab(slab, scene.map.effects || [], scene.map.scale));
+    }
     return scene.layerSlabs;
 }
 

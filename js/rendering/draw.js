@@ -24,12 +24,14 @@ function draw() {
     const depthKey = item => {
         if (item === player)           return player.y + player.h + 0.5;
         if (item instanceof Enemy)     return item.y + item.h;
+        if (item instanceof Npc)       return item.y + item.h;
         /* BreakableObj, WorldItem, LevelDepthArt */  return item.y;
     };
     // Items lying in the level sort by the ground under them, as a crate does,
-    // and art standing on it (DEPTH- layers) by its bottom edge.
+    // and art standing on it (DEPTH- layers) by its bottom edge. Friendly and
+    // neutral characters sort by their feet, as enemies do.
     [...enemies, player, ...breakables, ...(levelRuntime ? levelRuntime.worldItems() : []),
-     ...levelSceneDepthArt(stageData?.scene)]
+     ...(levelRuntime ? levelRuntime.npcs() : []), ...levelSceneDepthArt(stageData?.scene)]
         .sort((a, b) => depthKey(a) - depthKey(b))
         .forEach(item => item.draw());
 
@@ -181,6 +183,9 @@ function drawDebug() {
         ctx.fillText('BLOCK', sx + obj.w / 2, blockTop - 2);
     });
 
+    // ── Friendly and neutral characters: box and what they are doing ───────
+    (levelRuntime ? levelRuntime.npcs() : []).forEach(npc => npc.drawDebug());
+
     // ── Enemy hitboxes + attack reach ──────────────────────────────────────
     enemies.forEach(e => {
         const isDead = e.dead;
@@ -233,6 +238,9 @@ const LEVEL_MAP_DEBUG_STYLE = {
     'EVENT':          { stroke: 'rgba(80,200,255,0.95)',  fill: 'rgba(80,200,255,0.12)', dash: [4, 3] },
     'INVENTORY':      { stroke: 'rgba(120,255,255,0.95)', fill: 'rgba(120,255,255,0.12)', dash: [2, 2] },
     'DEPTH':          { stroke: 'rgba(180,150,255,0.95)', dash: [8, 3] },
+    'ANIMATE.opacity': { stroke: 'rgba(255,80,255,0.95)' },
+    'ANIMATE.rotate':  { stroke: 'rgba(255,80,255,0.95)' },
+    'field-npc':      { stroke: 'rgba(0,190,150,0.95)',   fill: 'rgba(0,190,150,0.12)', dash: [6, 3] },
 };
 // MISSING-, SWITCH- and USABLE- are drawn alike until they do something:
 // grey, so a reserved name reads as present but inert.
@@ -261,6 +269,15 @@ function drawLevelDesignDebug(director) {
         lines.push({
             text: `  ${group.name}: ${group.standing} standing, ${group.toCome} to come, ${group.down} down${fled}`,
             color: 'rgba(120,200,255,0.95)',
+        });
+    }
+    // Friendly and neutral groups: people, never counted as a crew.
+    for (const group of snap.people || []) {
+        const where = group.waiting ? `waiting for ${group.in || 'their scene'}`
+                    : `${group.placed} of ${group.total}${group.in ? ` in ${group.in}` : ''}`;
+        lines.push({
+            text: `  ${group.name} (${group.type}, ${group.then}): ${where}`,
+            color: group.type === 'friendly' ? 'rgba(120,255,160,0.9)' : 'rgba(255,210,120,0.9)',
         });
     }
     if (snap.inventory?.length) {
@@ -292,13 +309,19 @@ function drawLevelDesignDebug(director) {
 
 // drawLevelMapDebug - outline every entry of the scene's level map, labelled
 // with its id, so a layer named in Illustrator can be checked against where the
-// game thinks it is. Holes are drawn as their real outline, the rest as boxes.
+// game thinks it is. Holes and field-npc areas are drawn as their real
+// outline, the rest as boxes. An effect is labelled with what it does and the
+// art it reports as (ANIMATE.rotate light-bulb-assembly-6), with the area it
+// can be drawn in dashed and the point it turns about crossed.
 function drawLevelMapDebug(stageData) {
     const scene = stageData?.scene;
     const map = scene?.map;
     if (!map) return;
 
-    const holes = new Map(map.holes.map(hole => [hole.id, hole]));
+    const outlines = new Map([...map.holes, ...(map.npcFields || [])].map(entry => [entry.id, entry]));
+    const effects = new Map((map.effects || []).map(effect => [effect.id, effect]));
+    const labels = new Map([...effects.values()].map(effect => [effect.id, `${effect.label} ${effect.name}`]));
+    for (const area of map.npcFields || []) labels.set(area.id, area.label);
     ctx.save();
     ctx.lineWidth = 1;
     ctx.font = '9px monospace';
@@ -312,8 +335,8 @@ function drawLevelMapDebug(stageData) {
         if (sx > W || sx + w < 0) continue;
 
         ctx.beginPath();
-        const hole = holes.get(region.id);
-        if (hole) {
+        const hole = outlines.get(region.id);
+        if (hole?.normalizedPoints.length) {
             hole.normalizedPoints.forEach((p, i) => {
                 const px = p.x * scene.worldWidth - cam.x;
                 const py = p.y * scene.worldHeight;
@@ -334,11 +357,29 @@ function drawLevelMapDebug(stageData) {
 
         ctx.fillStyle = style.stroke;
         const labelY = style.above && y > 12 ? y - 3 : y + 10;
-        ctx.fillText(region.id, sx + 3, labelY);
+        ctx.fillText(labels.get(region.id) || region.id, sx + 3, labelY);
+
+        const effect = effects.get(region.id);
+        if (effect?.sweepWorld) {
+            const sweep = effect.sweepWorld;
+            ctx.strokeStyle = style.stroke;
+            ctx.setLineDash([3, 3]);
+            ctx.strokeRect(sweep.x - cam.x, sweep.y, sweep.w, sweep.h);
+            ctx.setLineDash([]);
+        }
+        if (effect?.pivotWorld) {
+            const px = effect.pivotWorld.x - cam.x;
+            const py = effect.pivotWorld.y;
+            ctx.beginPath();
+            ctx.moveTo(px - 5, py); ctx.lineTo(px + 5, py);
+            ctx.moveTo(px, py - 5); ctx.lineTo(px, py + 5);
+            ctx.stroke();
+        }
     }
 
-    // The areas a level design's moving layers are redrawn in, labelled with
-    // the layers, along the bottom edge so they clear the door's own label.
+    // The areas a level design's moving layers and the map's effects are
+    // redrawn in, labelled with what moves, along the bottom edge so they clear
+    // the door's own label.
     for (const slab of map.slabs || []) {
         const { x, y, w, h } = slab.world;
         const sx = x - cam.x;
@@ -348,7 +389,7 @@ function drawLevelMapDebug(stageData) {
         ctx.strokeRect(sx, y, w, h);
         ctx.setLineDash([]);
         ctx.fillStyle = LEVEL_MAP_DEBUG_LAYERS;
-        ctx.fillText(`MOVES ${slab.layers.join(', ')}`, sx + 3, y + h - 3);
+        ctx.fillText(`MOVES ${(slab.names || slab.layers).join(', ')}`, sx + 3, y + h - 3);
     }
     ctx.restore();
 }

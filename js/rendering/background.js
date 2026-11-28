@@ -176,14 +176,21 @@ function drawLevelAnimations(stageData) {
 
 // drawLevelLayers - the layers a level design moves, slab by slab, straight
 // over the background they were cut out of: where the run has moved them, or
-// where the art draws them when nothing has.
+// where the art draws them when nothing has. The map's effects (a blinking
+// bulb, a swinging lamp) are layers of the same slabs, and run on the wall
+// clock, as ANIMATE- frames do; with prefers-reduced-motion they hold at rest.
 function drawLevelLayers(stageData) {
     const scene = stageData?.scene;
     const slabs = levelSceneLayerSlabs(scene);
     if (!slabs.length) return;
     const offsets = typeof levelRuntime !== 'undefined' && levelRuntime ? levelRuntime.layerOffsets(scene) : null;
     const offsetX = cam.x * (scene.parallax ?? 1);
-    for (const slab of slabs) slab.draw(offsets, offsetX);
+    const clock = {
+        t: performance.now() / 1000,
+        still: levelEffectReducedMotion(),
+        settings: effect => levelEffectSettings(stageData, effect),
+    };
+    for (const slab of slabs) slab.draw(offsets, offsetX, clock);
 }
 
 function drawStageBackground(stageData) {

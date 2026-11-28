@@ -103,6 +103,35 @@ since its warehouse stays locked until the crew inside is beaten). The matrix re
 them as never entered. Keep them only on purpose, and say why under
 **Nothing on purpose**.
 
+## People who never fight
+
+Friendly and neutral groups are people in a scene, not a crew, and the checks say so
+when a design treats them as one:
+
+- **Waiting on `defeated:` or `fled:` of one.** It never fires: they are never beaten
+  and never run, and `alive` never counts them. The validator warns; wait on
+  `talk:<group>`, or a case a question sets, instead.
+- **A `then` word of the other kind.** `fight` and `flee` are an enemy group's;
+  `pace`, `wander` and `stand` are a friendly or neutral group's. Each warns where it
+  is written.
+- **A group with nothing under `talk`.** TALK then gets a plain line ("They nod and
+  get back to work.", "They ignore you."). The validator names the characters left
+  out; key `talk` by group, by character or by type.
+- **A choice over 48 characters.** A question's `say` or the `bye` line wraps onto a
+  second line in the list. Keep the player's lines short; the replies can be long.
+- **A `field-npc` area that overlaps `field`.** The player can walk into it, and the
+  level map warns. Draw a character's own area outside `field`, the way a counter
+  keeps a bartender behind it.
+- **People `in` a building appear the first time the player walks in.** Their
+  `spawn:<group>` is reported then, not when the state starts, and only once: they
+  stay for the run.
+
+## Drafts write people another way
+
+A draft's `"characters": { "neutral": ["BarGuy"] }` is converted into a spawn with a
+note. In a version 1 file the same key gets a warning with the spawn to write instead
+(`false` is still read quietly). Write the spawn.
+
 ## Drafts are for people
 
 A file without `"version": 1` is read as a draft, converted with a note for every
@@ -124,8 +153,8 @@ door, breakable, item and trigger area alone.
   must be in it until each level has its own.
 - `"spawn": "left"` brings the player on at the level's left edge, which suits the
   start or a handover more than a fade in the middle (ROADMAP open decision 3).
-- Friendly and neutral characters, item storage and every-time trigger areas are
-  planned (see the end of `patterns.md`).
+- Item storage, every-time trigger areas, and friendly or neutral characters who
+  follow the player or run from a fight are planned (see the end of `patterns.md`).
 
 ## Reading the matrix
 

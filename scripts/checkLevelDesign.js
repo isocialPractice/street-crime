@@ -113,6 +113,15 @@ function printList(title, lines) {
     for (const line of lines) console.log(`    ${line}`);
 }
 
+// An effect's arguments as the map read them, defaults included:
+// "range: -20", "x: middle, y: top, direction: both, degrees: 30".
+function effectArgs(effect) {
+    return Object.entries(effect.args)
+        .filter(([key, value]) => value !== null && key !== 'name')
+        .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+        .join(', ');
+}
+
 function printArt(art, indent = '') {
     const rows = [
         ['doors', art.doors.map(d => `${d.path}  ${d.type}${d.into ? `, into ${d.into}` : ''}${d.restricted ? ' (locked at first)' : ''}`)],
@@ -123,6 +132,8 @@ function printArt(art, indent = '') {
         ['trigger areas', art.events.map(e => `${e.path}  event:${e.name}`)],
         ['animations', art.animations.map(a => `${a.id}  ${a.frames} frame${a.frames === 1 ? '' : 's'}`)],
         ['holes', art.holes],
+        ['effects', (art.effects || []).map(e => `${e.label} ${e.name}  ${effectArgs(e)}  animate:${e.name}`)],
+        ['character areas', (art.npcFields || []).map(a => `${a.id}  for ${[...a.who.names, ...a.who.types].join(', ')}`)],
         ['reserved', art.reserved.map(r => `${r.id}  (${r.label}-, planned)`)],
         ['moved by the design', art.moved.map(l => `${l.paths.join(', ')}  animate:${l.name}`)],
     ];

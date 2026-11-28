@@ -214,8 +214,15 @@ const CFG = {
     // ── Level map (js/level/level-map.js) ────────────────────────────────────
     // How an ANIMATE- piece of level art plays when nothing more specific is
     // configured: 'loop' or 'yoyo' (out and back), at this many frames a second.
+    // An ANIMATE.opacity layer blinks on the same fps.
     levelAnimateMode:     'loop',
     levelAnimateFPS:          6,
+    levelRotateCycle:       2.4,   // seconds of one ANIMATE.rotate swing, or one turn
+    // ── Friendly and neutral characters (js/entities/npc.js) ─────────────────
+    npcIdleFPS:               3,   // idle frames a second
+    npcWalkFPS:               7,   // walk frames a second
+    npcTalkReach:           100,   // px across between the player's box and theirs, to talk
+    npcTalkDepth:            36,   // px of depth between their feet, to talk
     // ENTER- hotspots (doors). Reach runs this many px past a hotspot's top and
     // bottom edges in depth: a door's bottom is where the walkable stoop under
     // it ends, and the field's border padding stops feet a few px short of it.

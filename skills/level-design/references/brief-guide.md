@@ -16,7 +16,7 @@ The worked example is `config/levels/theStreets/level-brief.md`.
 | --- | --- | --- |
 | **The level** | the art file, the level in one line, how the player comes on | ask for the art's level name; the player walks in from the left |
 | **Places** | every building and area, and whether it is open, locked until something, or open only while something holds | open, unless the art makes it `RESTRICTED-` |
-| **People** | each crew: how many, who, from where (a door, both edges), one by one or all at once, and whether they fight, run off, or come back | ask how many and from where; they fight |
+| **People** | each crew: how many, who, from where (a door, both edges), one by one or all at once, and whether they fight, run off, or come back; and the people who never fight: who, in which building, what they do (pace, wander, stand), and what they say when talked to | ask how many and from where; they fight. People who never fight are there from the start; ask what they say |
 | **Things** | each item: where it lies, and what it is for | an item the art holds is there to take, and does nothing else |
 | **What happens** | numbered beats, `B1.` to `Bn.`, each "when this, that" | ask; this is the level |
 | **Again and again** | what doing each thing a second time does | **always ask** |
@@ -45,11 +45,30 @@ What people say, and what it becomes. The patterns are in `patterns.md`.
 | "the shutter rolls up" | `animate-layers` on the shutter's layer (A door that slides open) |
 | "it says ... when you look" | the `look` map, or the catalog's `look` for an item |
 | "talking to him ..." | a step on `talk:<group>` (Talking brings friends) |
+| "a bartender who answers questions", "a clerk behind the counter" | a friendly group `in` the building, `"then": "pace"`, and a conversation under `talk` (A shopkeeper who answers) |
+| "regulars who mill about", "people chatting" | a neutral group, `"then": "wander"`, and lines under `talk` |
+| "asking him about the door opens it" | a question's `set`, and a step or `until` on that case (A question that opens the way) |
+| "the lights flicker", "a lamp swings" | `ANIMATE.opacity(...)` or `ANIMATE.rotate(...)` layers in the art (Lights that blink, a lamp that swings) |
 | "the gate is back" | `reset` with `break:<name>` (Story flags, and putting things back) |
 | "starts over" | `"reset": "level"`, with `"svg": "fade-out"` |
 | "every time" | the step in every state where it can happen |
 | "only the first time" | the step in one state; the others under **Nothing on purpose** |
-| "a friendly shopkeeper", "a box to keep things in" | planned: say so, offer the nearest built pattern |
+| "he follows you", "she runs when the fighting starts", "a box to keep things in" | planned: say so, offer the nearest built pattern |
+
+## People who never fight
+
+List them under **People** like a crew, but say what they do instead of how they
+fight, and what they say:
+
+```markdown
+- Shop staff: the clerk, behind the counter from the start, pacing; he comes over to
+  a player who waits there. He answers two questions. He never fights.
+- Regulars: two, wandering the shop, now and then chatting. They say one of three lines.
+```
+
+Talking is no beat unless a step waits on it: write what talking does once, after the
+beats, and only give it a beat when it moves the level on ("asking about the back room
+opens it"). Under **Again and again**, say that talking happens every time.
 
 ## What to ask
 

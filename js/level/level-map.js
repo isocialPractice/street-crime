@@ -25,6 +25,17 @@
 //                           so whoever stands above its bottom edge is behind it
 //   negative-space          a hole in #field that nobody can walk into
 //
+// Two names take arguments in brackets, and go on any layer:
+//
+//   ANIMATE.opacity(range: -20)     a blink: the layer's own opacity, then 20
+//                                   lower; range: 10, 15 flickers by 10 to 15
+//   ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)
+//                                   a swing (or, at 360, a spin) about that
+//                                   point of the layer's box
+//   field-npc(BadBartender)         an area only the characters it names stand
+//                                   in: names, a type (friendly, neutral), or
+//                                   several, field-npc(BarGuy, BarGirl)
+//
 // MISSING-, SWITCH- and USABLE- are reserved: recognised, listed, and warned
 // about once, so a level can be named for them before they work.
 //
@@ -32,6 +43,13 @@
 // such as "enter-sign" or "object-shadow" never turn into behavior. The
 // separator after a prefix may be - or _, because Illustrator can export a
 // space in a layer name as an underscore.
+//
+// A name with arguments cannot survive as an id: Illustrator keeps the name as
+// typed in data-name and makes the id of what is left once spaces and brackets
+// go (" ANIMATE.opacity(range: -20)" becomes "_ANIMATE.opacity_range:_-20_").
+// Those names are read from data-name first, then from the id, so a file saved
+// without data-name still works. ANIMATE- (frames) and ANIMATE. (an effect)
+// are told apart by the character after ANIMATE.
 //
 // parseLevelMap only reads. What an entry does at runtime lives with the code
 // that runs it, and features report what happened through LEVEL_MAP_EVENTS,
@@ -74,6 +92,29 @@ const LEVEL_MAP_ENTER_TYPES = ['building', 'vehicle', 'exit'];
 // or a breakable that silently never works.
 const LEVEL_MAP_UNKNOWN_RE = /^[A-Z]{3,}[-_]/;
 
+// The effects an ANIMATE.<effect>(...) name can ask for, with the keys each
+// takes, the words a word key takes, and the keys it cannot do without. The
+// checks and the vocabulary page read this table.
+const LEVEL_MAP_EFFECTS = {
+    opacity: { keys: ['range', 'fps', 'name'], required: ['range'] },
+    rotate:  { keys: ['x', 'y', 'direction', 'degrees', 'duration', 'name'], required: ['degrees'],
+               x: ['left', 'middle', 'right'], y: ['top', 'center', 'bottom'],
+               direction: ['both', 'clock', 'counter'] },
+};
+
+// Words an artist may reach for that mean one of the effects above.
+const LEVEL_MAP_EFFECT_SYNONYMS = {
+    flicker: 'opacity', blink: 'opacity', fade: 'opacity', alpha: 'opacity', flash: 'opacity',
+    swing: 'rotate', spin: 'rotate', turn: 'rotate', rotation: 'rotate', sway: 'rotate',
+};
+
+// The character types a field-npc can name instead of characters.
+const LEVEL_MAP_NPC_TYPES = ['friendly', 'neutral'];
+
+// Kinds of map entry drawn on their own, which an effect can neither sit in
+// nor hold: the art would be drawn twice, or not at all.
+const LEVEL_MAP_LIVE_KINDS = ['animate', 'breakable', 'item', 'depth'];
+
 // Room left around a cut-out sprite, in SVG units. getBBox measures geometry
 // without its stroke, and theStreets has strokes up to 10 units wide, so a
 // sprite cut to the bare box would shave half of every edge stroke off.
@@ -98,6 +139,289 @@ function levelMapRule(id) {
         if (match) return { kind: rule.kind, label: rule.label, name: match[1] || id, restricted: !!rule.restricted };
     }
     return null;
+}
+
+// ── Names with arguments ──────────────────────────────────────────────────────
+// Each form is read from the name as typed, and from the id Illustrator made
+// of it, where brackets, commas and spaces are gone and every run of them is
+// one "_". A copy's "-<n>" comes after the "_" that was the closing bracket.
+const LEVEL_MAP_ARG_RULES = [
+    { kind: 'effect',   label: 'ANIMATE.',  name: /^ANIMATE\.([A-Za-z]+)\s*\((.*)\)$/s, id: /^_?ANIMATE\.([A-Za-z]+)(?:_(.*))?$/ },
+    { kind: 'npcField', label: 'field-npc', name: /^field-npc\s*\((.*)\)$/is,             id: /^_?field-npc_(.*)$/i },
+];
+
+// _levelMapLayerName - a layer's name: as typed (data-name, trimmed), else its id.
+function _levelMapLayerName(el) {
+    return (el.getAttribute('data-name') || '').trim() || (el.getAttribute('id') || '').trim();
+}
+
+// levelMapNameRule - which name with arguments a layer has, as { kind, label,
+// effect, text, written }, or null. effect is the word after ANIMATE. in lower
+// case; text is what was in the brackets, with the id's "_" read as spaces;
+// written says which of the two forms it was read from.
+function levelMapNameRule(name, id = '') {
+    for (const rule of LEVEL_MAP_ARG_RULES) {
+        const typed = rule.name.exec(String(name || '').trim());
+        if (typed) {
+            const effect = rule.kind === 'effect' ? typed[1].toLowerCase() : null;
+            return { kind: rule.kind, label: rule.label, effect, text: typed[typed.length - 1], written: 'name' };
+        }
+    }
+    for (const rule of LEVEL_MAP_ARG_RULES) {
+        const made = rule.id.exec(String(id || '').trim());
+        if (!made) continue;
+        const rest = (made[made.length - 1] || '').replace(/_-\d+$/, '_');
+        const effect = rule.kind === 'effect' ? made[1].toLowerCase() : null;
+        return { kind: rule.kind, label: rule.label, effect, text: rest.replace(/_+/g, ' ').trim(), written: 'id' };
+    }
+    return null;
+}
+
+// _levelMapLooksLikeArgs - whether a name that matched no rule was meant as a
+// name with arguments: brackets after something close to ANIMATE. or
+// field-npc, or after an upper-case prefix, as in "feild-npc(BadBartender)" or
+// "ANIMATE_rotate(degrees: 30)". Ordinary art such as "Group (1)" is left be.
+function _levelMapLooksLikeArgs(name) {
+    const head = /^([^()[\]\s]+)\s*[([]/.exec(String(name || '').trim())?.[1];
+    if (!head) return false;
+    return /^animate\b/i.test(head) || /^[A-Z]{3,}[-_.]/.test(head)
+        || !!_levelMapClosest(head.toLowerCase(), ['field-npc']);
+}
+
+// _levelMapClosest - the option nearest a word, with the level design's
+// matcher (js/level/level-design.js), which is loaded by the time a level is
+// read; null before then.
+function _levelMapClosest(word, options) {
+    return typeof levelDesignClosest === 'function' ? levelDesignClosest(word, options) : null;
+}
+
+function _levelMapDidYouMean(word, options) {
+    const close = _levelMapClosest(word, options);
+    return close ? `; did you mean ${close}?` : '';
+}
+
+// _levelMapArgPieces - "range: 10, 15; fps: 8" as [{ key, values }], in order.
+// Commas, semicolons and spaces all separate; a piece with no "key:" adds a
+// value to the key before it, so "range: 10, 15" is one key with two values.
+// Keys come back in lower case; a value before any key has the key "".
+function _levelMapArgPieces(text) {
+    const pieces = [];
+    for (const token of String(text || '').split(/[\s,;]+/).filter(Boolean)) {
+        const colon = token.indexOf(':');
+        if (colon >= 0) {
+            pieces.push({ key: token.slice(0, colon).toLowerCase(), values: [] });
+            if (token.slice(colon + 1)) pieces[pieces.length - 1].values.push(token.slice(colon + 1));
+        } else if (pieces.length) {
+            pieces[pieces.length - 1].values.push(token);
+        } else {
+            pieces.push({ key: '', values: [token] });
+        }
+    }
+    return pieces;
+}
+
+const LEVEL_MAP_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// _levelMapEffectArgs - an effect's arguments read against LEVEL_MAP_EFFECTS,
+// as { args, ok }. say(text) reports what will not work as written; ok is
+// false when the effect cannot run at all (no range, no degrees).
+//
+//   opacity  { range: [n] or [a, b], fps: n or null, name }
+//   rotate   { x, y, direction, degrees, duration: n or null, name }
+function _levelMapEffectArgs(effect, pieces, say) {
+    const def = LEVEL_MAP_EFFECTS[effect];
+    const args = effect === 'rotate'
+        ? { x: 'middle', y: 'center', direction: 'both', degrees: null, duration: null, name: null }
+        : { range: null, fps: null, name: null };
+    const seen = new Set();
+    for (const { key, values } of pieces) {
+        if (!key) {
+            say(`"${values.join(' ')}" has no key; write it as key: value`);
+            continue;
+        }
+        if (!def.keys.includes(key)) {
+            say(`${key} is not a key of ${effect}${_levelMapDidYouMean(key, def.keys)} (it takes ${def.keys.join(', ')})`);
+            continue;
+        }
+        if (seen.has(key)) {
+            say(`${key} is given twice; the first is used`);
+            continue;
+        }
+        seen.add(key);
+        if (!values.length) {
+            say(`${key} has no value`);
+            continue;
+        }
+        if (Array.isArray(def[key])) {
+            const word = values[0].toLowerCase();
+            if (values.length > 1) say(`${key} takes one word, so only ${values[0]} is read`);
+            if (!def[key].includes(word)) {
+                say(`${key}: ${values[0]} is not one of ${def[key].join(', ')}${_levelMapDidYouMean(word, def[key])}; `
+                  + `${args[key]} is used`);
+                continue;
+            }
+            args[key] = word;
+            continue;
+        }
+        if (key === 'name') {
+            if (values.length > 1) say(`name takes one word, so only ${values[0]} is read`);
+            args.name = values[0];
+            continue;
+        }
+        const bad = values.find(value => !LEVEL_MAP_NUMBER_RE.test(value));
+        if (bad !== undefined) {
+            say(`${key}: ${bad} is not a number`);
+            continue;
+        }
+        const numbers = values.map(Number);
+        if (key === 'range') {
+            if (numbers.length > 2) say(`range takes one value (a blink) or two (a flicker), so the first two are read`);
+            const kept = numbers.slice(0, 2);
+            if (kept.some(n => n < -100 || n > 100)) say(`range is points of opacity, -100 to 100, so ${kept.join(', ')} is held to that`);
+            args.range = kept.map(n => Math.max(-100, Math.min(100, n)));
+            continue;
+        }
+        if (numbers.length > 1) say(`${key} takes one number, so only ${values[0]} is read`);
+        const n = numbers[0];
+        if (key === 'degrees') {
+            if (n < 0) say(`degrees is how far it turns; direction says which way (counter for the other way), so ${-n} is used`);
+            args.degrees = Math.abs(n);
+            if (n === 0) say('degrees: 0, so nothing moves');
+            continue;
+        }
+        if (!(n > 0)) {
+            say(`${key} must be more than 0, so it is left out`);
+            continue;
+        }
+        args[key] = n;
+    }
+    const missing = def.required.filter(key => args[key] === null);
+    for (const key of missing) {
+        say(effect === 'opacity' ? 'needs a range, such as range: -20 (a blink) or range: 10, 15 (a flicker), so it does nothing'
+                                 : 'needs degrees, such as degrees: 30, so it does nothing');
+    }
+    return { args, ok: !missing.length };
+}
+
+// levelMapRotateRange - the angles a rotation turns through, [from, to] in
+// degrees, clockwise positive: either side for both, one way for clock or
+// counter. 360 or more is a turn round and round, the whole circle.
+function levelMapRotateRange(args) {
+    const d = Math.abs(args?.degrees || 0);
+    if (args?.direction === 'clock') return [0, d];
+    if (args?.direction === 'counter') return [-d, 0];
+    return [-d, d];
+}
+
+// _levelMapEffectPivot - the point of a box an effect turns about, in the
+// box's units: x left, middle or right, y top, center or bottom.
+function _levelMapEffectPivot(box, args) {
+    const fx = { left: 0, middle: 0.5, right: 1 }[args.x] ?? 0.5;
+    const fy = { top: 0, center: 0.5, bottom: 1 }[args.y] ?? 0.5;
+    return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+}
+
+// _levelMapEffectSweep - the area an effect can be drawn in, in viewBox units,
+// with stroke room. An opacity effect stays in its box. A rotation's box
+// corners are turned about the pivot across the whole range (every 5 degrees,
+// the ends, and any right angle in between) and unioned; between two samples a
+// corner strays less than the stroke room. A full turn takes the circle
+// through the farthest corner.
+function _levelMapEffectSweep(effect, box, pivot, args) {
+    const pad = LEVEL_MAP_SPRITE_PAD;
+    if (effect !== 'rotate' || !pivot) return _levelMapPad(box, pad);
+    const corners = [
+        { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
+        { x: box.x, y: box.y + box.height }, { x: box.x + box.width, y: box.y + box.height },
+    ];
+    const [from, to] = levelMapRotateRange(args);
+    if (to - from >= 360) {
+        const r = Math.max(...corners.map(c => Math.hypot(c.x - pivot.x, c.y - pivot.y)));
+        return _levelMapPad({ x: pivot.x - r, y: pivot.y - r, width: r * 2, height: r * 2 }, pad);
+    }
+    const angles = new Set([from, to]);
+    for (let a = from; a < to; a += 5) angles.add(a);
+    for (let a = Math.ceil(from / 90) * 90; a <= to; a += 90) angles.add(a);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const degrees of angles) {
+        const t = degrees * Math.PI / 180;
+        const cos = Math.cos(t), sin = Math.sin(t);
+        for (const c of corners) {
+            const dx = c.x - pivot.x, dy = c.y - pivot.y;
+            const x = pivot.x + dx * cos - dy * sin;
+            const y = pivot.y + dx * sin + dy * cos;
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        }
+    }
+    return _levelMapPad({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pad);
+}
+
+// _levelMapOwnOpacity - a layer's own opacity, 0 to 1, from an opacity
+// attribute, an inline style or a class, as the browser computes it; 1 for a
+// layer with none. Art inside keeps its own on top of this.
+function _levelMapOwnOpacity(el) {
+    const computed = typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(el)?.opacity) : NaN;
+    if (Number.isFinite(computed)) return Math.max(0, Math.min(1, computed));
+    const style = /(?:^|;)\s*opacity\s*:\s*([^;]+)/i.exec(el.getAttribute('style') || '')?.[1];
+    const value = parseFloat(style ?? el.getAttribute('opacity'));
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+}
+
+// _levelMapNpcCatalog - the characters a field-npc can name, lower-case name
+// to { name, type }, from js/sprites/npcs.js. Null while there is none, and
+// names then go unchecked.
+function _levelMapNpcCatalog() {
+    if (typeof NPC_DEFS === 'undefined' || !NPC_DEFS) return null;
+    const catalog = {};
+    for (const [key, def] of Object.entries(NPC_DEFS)) catalog[key] = { name: def.img || key, type: def.type || null };
+    return catalog;
+}
+
+// _levelMapNpcWho - who a field-npc names, as { names, types }: character
+// names as the catalog writes them, and types. Anything that is neither is
+// reported and left out.
+function _levelMapNpcWho(text, say) {
+    const catalog = _levelMapNpcCatalog();
+    const who = { names: [], types: [] };
+    for (const word of String(text || '').split(/[\s,;[\]]+/).filter(Boolean)) {
+        const lower = word.toLowerCase();
+        if (LEVEL_MAP_NPC_TYPES.includes(lower)) {
+            if (!who.types.includes(lower)) who.types.push(lower);
+        } else if (!catalog) {
+            if (!who.names.includes(word)) who.names.push(word);
+        } else if (catalog[lower]) {
+            if (!who.names.includes(catalog[lower].name)) who.names.push(catalog[lower].name);
+        } else {
+            const options = [...Object.values(catalog).map(entry => entry.name), ...LEVEL_MAP_NPC_TYPES];
+            say(`${word} is no character in config/npc-assets.json and no type (${LEVEL_MAP_NPC_TYPES.join(', ')})`
+              + `${_levelMapDidYouMean(word, options)}`);
+        }
+    }
+    return who;
+}
+
+// _levelMapPolygonsOverlap - whether two outlines share any area: an edge of
+// one crossing an edge of the other, or a corner of one inside the other.
+// Corners are nudged a hair towards their own middle first, so two areas
+// that only share an edge do not count.
+function _levelMapPolygonsOverlap(a, b) {
+    if (a.length < 3 || b.length < 3) return false;
+    const inside = (points, other) => {
+        const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+        const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+        return points.some(p => _pointInPolygon(p.x + (cx - p.x) * 1e-3, p.y + (cy - p.y) * 1e-3, other));
+    };
+    const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    for (let i = 0; i < a.length; i++) {
+        const a1 = a[i], a2 = a[(i + 1) % a.length];
+        for (let j = 0; j < b.length; j++) {
+            const b1 = b[j], b2 = b[(j + 1) % b.length];
+            const d1 = cross(b1, b2, a1), d2 = cross(b1, b2, a2), d3 = cross(a1, a2, b1), d4 = cross(a1, a2, b2);
+            if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+        }
+    }
+    return inside(a, b) || inside(b, a);
 }
 
 // ── Finding a layer by path ───────────────────────────────────────────────────
@@ -292,8 +616,9 @@ function _levelMapColors(el) {
 // ── Holes ─────────────────────────────────────────────────────────────────────
 // _levelMapHolePoints - a negative-space outline, normalized to the viewBox the
 // same way #field is, so the two can be intersected directly. A shape other
-// than a rect, polygon or polyline falls back to its box.
-function _levelMapHolePoints(el, box, vb, warn) {
+// than a rect, polygon or polyline falls back to its box. A field-npc area is
+// read the same way, and says so in its warning (what).
+function _levelMapHolePoints(el, box, vb, warn, what = 'negative-space') {
     const local = _svgSceneShapePoints(el);
     let points;
     if (local.length >= 3) {
@@ -301,7 +626,7 @@ function _levelMapHolePoints(el, box, vb, warn) {
         points = local.map(p => new DOMPoint(p.x, p.y).matrixTransform(m));
     } else {
         warn(`${el.getAttribute('id')} is a <${el.tagName.toLowerCase()}>; `
-           + 'negative-space reads rect, polygon or polyline, so its box is used instead');
+           + `${what} reads rect, polygon or polyline, so its box is used instead`);
         points = [
             { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
             { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height },
@@ -463,6 +788,11 @@ function levelMapFrameMarkup(frameText, viewBox) {
 // A slice is its own image, so an element above a layer that uses
 // mix-blend-mode blends with nothing inside its slice rather than with the art
 // below it. For the black drop shadows Illustrator exports, that looks the same.
+//
+// The map's own effects (ANIMATE.opacity, ANIMATE.rotate) are layers of a slab
+// too, sized by their sweep rather than a reach, and drawn faded or turned
+// where a moved layer is drawn offset (LevelLayerSlab in
+// js/entities/level-objects.js).
 
 // Elements that draw nothing themselves but that drawn ones refer to. Every
 // slice keeps them as they are.
@@ -634,15 +964,21 @@ function _levelMapSlab(root, vb, layerEls, region, skip) {
 }
 
 // _levelMapMovingLayers - find, measure and slice the layers a level design
-// moves. requests is [{ path, reach: { minX, maxX, minY, maxY } }], reach in
-// viewBox units: how far left, right, up and down the design sends the layer.
-// Each request is recorded under map.layerRequests with what went wrong, if
-// anything, for the level design's checks to report against the design.
-function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight) {
+// moves, and the map's own effects. requests is [{ path, reach: { minX, maxX,
+// minY, maxY } }], reach in viewBox units: how far left, right, up and down
+// the design sends the layer. Each request is recorded under
+// map.layerRequests with what went wrong, if anything, for the level design's
+// checks to report against the design. effects maps each ANIMATE.<effect>
+// element to its map.effects entry, whose sweep is the area it can draw in.
+// Both kinds go in one sort and one set of slabs, so a door a design slides
+// and a lamp swinging beside it are sliced together, in paint order.
+function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight, effects = new Map()) {
     const all = Array.from(root.querySelectorAll('[id]')).filter(el => !el.closest('defs'));
-    const strip = new Set(map.stripIds);
+    // Effects (ANIMATE.<effect>(...)) are drawn on their own too, so a design
+    // cannot also move one, or a layer inside or around one.
+    const strip = new Set([...map.stripIds, ...map.effects.map(effect => effect.id)]);
     const live = all.filter(el => strip.has(el.getAttribute('id').trim()));
-    const found = [];   // { el, entry }, one per element
+    const found = [];   // { el, entry, region } or { el, effect, region }, one per element
 
     for (const request of requests) {
         const path = levelMapLayerPath(request?.path);
@@ -660,7 +996,7 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight)
         const piece = live.find(other => other === el || other.contains(el) || el.contains(other));
         if (piece) {
             record.problem = `it ${el.contains(piece) && piece !== el ? 'holds' : 'is part of'} `
-                           + `${piece.getAttribute('id')}, which is drawn on its own`;
+                           + `${_levelMapLayerName(piece)}, which is drawn on its own`;
             continue;
         }
         const same = found.find(item => item.el === el);
@@ -696,6 +1032,8 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight)
             },
         });
     }
+    for (const item of found) item.region = _levelMapSweep(item.entry);
+    for (const [el, effect] of effects) found.push({ el, effect, region: effect.sweep });
     if (!found.length) return;
 
     // Paint order, then slabs: layers whose sweeps overlap, directly or
@@ -703,7 +1041,7 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight)
     found.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     const groups = [];
     for (const item of found) {
-        let group = { region: _levelMapSweep(item.entry), members: [item] };
+        let group = { region: item.region, members: [item] };
         for (let merged = true; merged;) {
             merged = false;
             for (let i = groups.length - 1; i >= 0; i--) {
@@ -721,20 +1059,40 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight)
     for (const group of groups) {
         group.members.sort((a, b) => found.indexOf(a) - found.indexOf(b));
         const layerEls = group.members.map(item => item.el);
-        const region = _levelMapSnapBox(group.region, vb, worldWidth, worldHeight);
+        // Nothing outside the art's own box is ever drawn, so a lamp swinging
+        // up past the ceiling's edge needs no slab there.
+        const region = _levelMapSnapBox(_levelMapClampBox(group.region, vb), vb, worldWidth, worldHeight);
         const others = found.filter(item => !layerEls.includes(item.el)).map(item => item.el);
-        const { slices, sprites } = _levelMapSlab(root, vb, layerEls, region, new Set([...live, ...borders, ...others]));
+        const skip = new Set([...live, ...borders, ...others].filter(el => !layerEls.includes(el)));
+        // An opacity effect is cut out at full opacity, and its own is kept
+        // as baseOpacity, so it can be drawn above its own as well as below.
+        // An inline style beats a class.
+        const opaque = group.members.filter(item => item.effect?.effect === 'opacity').map(item => item.el);
+        const styles = opaque.map(el => el.getAttribute('style'));
+        opaque.forEach((el, i) => el.setAttribute('style', `${styles[i] ? `${styles[i]};` : ''}opacity:1`));
+        const { slices, sprites } = _levelMapSlab(root, vb, layerEls, region, skip);
+        opaque.forEach((el, i) => (styles[i] === null ? el.removeAttribute('style') : el.setAttribute('style', styles[i])));
         map.slabs.push({
             box: region,
             world: _levelMapWorld(region, vb, worldWidth, worldHeight),
-            layers: group.members.map(item => item.entry.id),
+            layers: group.members.map(item => (item.effect || item.entry).id),
+            names:  group.members.map(item => (item.effect ? item.effect.name : item.entry.id)),
             slices, sprites,
         });
     }
     for (const item of found) {
-        map.layers.push(item.entry);
-        map.stripIds.push(item.entry.id);
+        if (item.entry) map.layers.push(item.entry);
+        map.stripIds.push((item.effect || item.entry).id);
     }
+}
+
+// _levelMapClampBox - a box cut down to the viewBox, the art's own extent.
+function _levelMapClampBox(box, vb) {
+    const x = Math.max(box.x, vb.x);
+    const y = Math.max(box.y, vb.y);
+    const right  = Math.min(box.x + box.width, vb.x + vb.width);
+    const bottom = Math.min(box.y + box.height, vb.y + vb.height);
+    return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
 }
 
 // ── Parse ─────────────────────────────────────────────────────────────────────
@@ -759,8 +1117,15 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight)
 //   depths      { id, name, box, world, spriteBox, spriteWorld, markup, line }, line
 //               the world y of the art's bottom edge, which it is depth-sorted by
 //   holes       { id, box, world, normalizedPoints }
+//   effects     { id, name, label, effect, args, box, world, pivot, pivotWorld, sweep,
+//                 sweepWorld, baseOpacity }, ANIMATE.<effect>(...) layers: name is
+//               what animate:<name> reports, pivot null for opacity, baseOpacity 0 to 1
+//   npcFields   { id, label, who: { names, types }, box, world, normalizedPoints },
+//               field-npc(...) areas, normalized as #field is
 //   layers      { id, name, paths, box, world, reach }, the layers a design moves
-//   slabs       { box, world, layers: [ids], slices: [markup], sprites: [markup] }
+//   slabs       { box, world, layers: [ids], names, slices: [markup], sprites: [markup] },
+//               the areas moved layers and effects are redrawn in; names are what
+//               each layer reports as
 //   layerRequests { path, problem, matches }, one per layer asked for
 //   ids         every layer name in the art (data-name, else id), for suggestions
 //   regions     every entry above in document order, as { id, kind, parent, world },
@@ -772,8 +1137,8 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
     const map = {
         vb: null, scale: { x: 0, y: 0 }, levelDir,
         enterables: [], hotspots: [], objects: [], animations: [], breakables: [], items: [], depths: [],
-        holes: [], events: [], reserved: [], layers: [], slabs: [], layerRequests: [], ids: [],
-        regions: [], stripIds: [], warnings: [],
+        holes: [], events: [], reserved: [], effects: [], npcFields: [], layers: [], slabs: [], layerRequests: [],
+        ids: [], regions: [], stripIds: [], warnings: [],
     };
     const warn = text => map.warnings.push(text);
 
@@ -792,9 +1157,23 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             .join('');
         const named = new Map();   // "<kind>:<name>" -> first id, to catch two of one name
 
+        const effectEls = new Map();   // ANIMATE. element -> its map.effects entry, for the slabs
+
         for (const el of root.querySelectorAll('[id]')) {
             if (el.closest('defs')) continue;
             const id = el.getAttribute('id').trim();
+            const name = _levelMapLayerName(el);
+            const argRule = levelMapNameRule(name, id);
+            if (argRule) {
+                _levelMapArgLayer(map, { el, root, vb, id, name, rule: argRule, effectEls, named,
+                                         field, worldWidth, worldHeight, warn });
+                continue;
+            }
+            if (_levelMapLooksLikeArgs(name)) {
+                warn(`"${name}" looks like a layer name with arguments, but matches none `
+                   + '(ANIMATE.opacity(...), ANIMATE.rotate(...) or field-npc(...))');
+                continue;
+            }
             const rule = levelMapRule(id);
             if (!rule) {
                 if (LEVEL_MAP_UNKNOWN_RE.test(id)) warn(`"${id}" looks like a map id but matches no rule`);
@@ -959,11 +1338,16 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             }
             map.regions.push({ id, kind: rule.label, parent, world });
         }
+        _levelMapNpcFieldsShared(map, warn);
         map.ids = [...new Set(Array.from(root.querySelectorAll('[id]'))
             .filter(el => !el.closest('defs'))
             .map(el => _levelMapNames(el).pop()))];
         // After the map's own live pieces, which a moving layer must not be.
-        if (layers.length) _levelMapMovingLayers(map, root, vb, layers, worldWidth, worldHeight);
+        // Effects are sliced there too, so they draw whether or not a design
+        // moves anything: an interior, built with no design layers, has them.
+        if (layers.length || effectEls.size) {
+            _levelMapMovingLayers(map, root, vb, layers, worldWidth, worldHeight, effectEls);
+        }
     } finally {
         mount.unmount();
     }
@@ -1010,4 +1394,108 @@ function _levelMapRequire(map, el, root, vb, id, rule, worldWidth, worldHeight, 
         return;
     }
     enterable.requires.push({ id, type, name });
+}
+
+// _levelMapArgLayer - read one layer named with arguments: an effect onto
+// map.effects, an area onto map.npcFields, each with its region. What will
+// not work is reported under the name as typed. c carries the parse's state:
+// { el, root, vb, id, name, rule, effectEls, named, field, worldWidth,
+// worldHeight, warn }.
+function _levelMapArgLayer(map, c) {
+    const { el, root, vb, id, name, rule, effectEls, named, field, worldWidth, worldHeight, warn } = c;
+    const say = text => warn(`${name}: ${text}`);
+    const parent = _levelMapMappedAncestor(el, root)?.id || null;
+
+    if (rule.kind === 'npcField') {
+        const box = _levelMapBox(el, vb);
+        if (!box) {
+            say('has nothing to measure, so it is ignored');
+            return;
+        }
+        const who = _levelMapNpcWho(rule.text, say);
+        if (!who.names.length && !who.types.length) {
+            say('names nobody, so nobody stands in it; write field-npc(<character>), field-npc(<type>) '
+              + 'or field-npc(<character>, <character>)');
+            return;
+        }
+        const normalizedPoints = _levelMapHolePoints(el, box, vb, warn, 'field-npc');
+        // The player's field never reaching it is what keeps the player out.
+        if (field?.normalizedPoints && _levelMapPolygonsOverlap(normalizedPoints, field.normalizedPoints)) {
+            say('overlaps #field, so the player can walk into it; draw it outside #field');
+        }
+        const world = _levelMapWorld(box, vb, worldWidth, worldHeight);
+        map.npcFields.push({
+            id, label: `field-npc ${[...who.names, ...who.types].join(', ')}`, who, box, world, normalizedPoints,
+        });
+        map.regions.push({ id, kind: 'field-npc', parent, world });
+        return;
+    }
+
+    const effect = rule.effect;
+    if (!LEVEL_MAP_EFFECTS[effect]) {
+        const meant = LEVEL_MAP_EFFECT_SYNONYMS[effect] || _levelMapClosest(effect, Object.keys(LEVEL_MAP_EFFECTS));
+        say(`${effect} is not an effect${meant ? `; did you mean ${meant}?` : ''} `
+          + `(the effects are ${Object.keys(LEVEL_MAP_EFFECTS).join(', ')})`);
+        return;
+    }
+    const { args, ok } = _levelMapEffectArgs(effect, _levelMapArgPieces(rule.text), say);
+    if (!ok) return;
+
+    // An effect is cut out and drawn on its own, as a live piece is, so it
+    // can neither sit in one nor hold one, nor sit in another effect.
+    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+        if (effectEls.has(node)) {
+            say(`it is inside ${_levelMapLayerName(node)}, another effect; an effect inside an effect is not drawn`);
+            return;
+        }
+        const nodeId = (node.getAttribute('id') || '').trim();
+        if (LEVEL_MAP_LIVE_KINDS.includes(levelMapRule(nodeId)?.kind)) {
+            say(`it is inside ${nodeId}, which is drawn on its own, so it cannot also be drawn as an effect; move it out`);
+            return;
+        }
+    }
+    const held = Array.from(el.querySelectorAll('[id]'))
+        .map(child => child.getAttribute('id').trim())
+        .find(childId => LEVEL_MAP_LIVE_KINDS.includes(levelMapRule(childId)?.kind));
+    if (held) {
+        say(`it holds ${held}, which is drawn on its own, so it cannot also be drawn as part of an effect; move it out`);
+        return;
+    }
+    const box = _levelMapBox(el, vb);
+    if (!box) {
+        say('has nothing to measure, so it is ignored');
+        return;
+    }
+
+    // What animate:<name> reports: a name: argument, else the art it wraps.
+    const reportName = args.name || el.querySelector('[id]')?.getAttribute('id').trim() || id;
+    const key = `effect:${reportName}`;
+    if (named.has(key)) say(`${named.get(key)} reports animate:${reportName} too; give one a name: argument`);
+    else named.set(key, name);
+
+    const pivot = effect === 'rotate' ? _levelMapEffectPivot(box, args) : null;
+    const sweep = _levelMapEffectSweep(effect, box, pivot, args);
+    const world = _levelMapWorld(box, vb, worldWidth, worldHeight);
+    const at = pivot && _svgSceneNormalizedBounds({ x: pivot.x, y: pivot.y, width: 0, height: 0 }, vb);
+    map.effects.push({
+        id, name: reportName, label: `ANIMATE.${effect}`, effect, args, box, world,
+        pivot, pivotWorld: at ? { x: at.x * worldWidth, y: at.y * worldHeight } : null,
+        sweep, sweepWorld: _levelMapWorld(sweep, vb, worldWidth, worldHeight),
+        baseOpacity: _levelMapOwnOpacity(el),
+    });
+    effectEls.set(el, map.effects[map.effects.length - 1]);
+    map.regions.push({ id, kind: `ANIMATE.${effect}`, parent, world });
+}
+
+// _levelMapNpcFieldsShared - a character or type named by two areas stands in
+// the first only, which is said here in case the second was meant.
+function _levelMapNpcFieldsShared(map, warn) {
+    const first = new Map();
+    for (const area of map.npcFields) {
+        for (const who of [...area.who.names, ...area.who.types]) {
+            const key = who.toLowerCase();
+            if (!first.has(key)) first.set(key, area.id);
+            else warn(`${area.id} names ${who}, as ${first.get(key)} does; ${who} stands in ${first.get(key)}, the first`);
+        }
+    }
 }

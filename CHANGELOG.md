@@ -8,6 +8,98 @@ anything earlier, see the commit log.
 
 ---
 
+## [2026.11.27]
+
+### Added
+- **Layer names with arguments.** A name that brackets cannot survive as an id is
+  read from `data-name`, then from the id Illustrator made of it, so
+  `" ANIMATE.opacity(range: -20)"` (typed after a space, the id
+  `_ANIMATE.opacity_range:_-20_`) works either way. Arguments are `key: value`,
+  separated by `,` or `;`, in any case. `checkLevelDesign.js --layers` lists the
+  new names, and every misspelt key, word, number or name has a warning with a
+  "did you mean". See [docs/level-naming.md](docs/level-naming.md#names-with-arguments).
+- **`ANIMATE.opacity(range: ...)`** on any layer: one value blinks (the layer's own
+  opacity, then the changed one, on beats of 2/5 of its fps), two flicker at uneven
+  beats seeded by the layer's id. No beat is ever shorter than 1/6 s.
+  **`ANIMATE.rotate(x:, y:, direction:, degrees:)`** swings a layer about a point of
+  its box (`both`, `clock`, `counter`) or, at 360, spins it, turned in the art's own
+  units. Both are drawn in the same slabs as a design's moving layers, in paint
+  order, so interiors have them with no design; they run on the wall clock, hold
+  still with prefers-reduced-motion, and report `animate:<name>` after a cycle.
+  `CFG.levelRotateCycle` (2.4 s) sets a swing's length. The Bad Bar's lamp on the
+  counter and two bulbs blink, and a ceiling light swings on its cord.
+- **`field-npc(...)` areas**: where only the characters a layer names stand, as the
+  floor behind the Bad Bar's counter.
+- **Friendly and neutral characters** (`config/npc-assets.json` and its schema,
+  `js/sprites/npcs.js`, `js/entities/npc.js`): the BadBartender, BarGuy and BarGirl,
+  built by the enemy loader from `assets/characters/friendly/` and `neutral/`. They
+  never fight and are never counted. `pace` walks a lane along an area's side
+  nearest the room, stopping now and then, and comes over to a player who waits
+  across from it; `wander` walks, idles and now and then stands with another
+  neutral as if talking, a `...` over their heads; `stand` stays put. The Renders
+  page's Friendly and Neutral tabs show their frames. See [docs/npcs.md](docs/npcs.md).
+- **Friendly and neutral groups in a level design**: spawn types `friendly` and
+  `neutral`, `in` (the interior a group lives in, enemies too), `from` left out for
+  where the art puts them, and `then` `pace`, `wander` or `stand`. They stay in their
+  scene for the run, report `spawn:<group>`, and RESTART or `reset: "level"` bring
+  them back once. A draft's `"characters": { "neutral": [...] }` is converted.
+- **Talking.** E: TALK beside a friendly or neutral character, or TALK on the
+  command line, opens a conversation from the design's new `talk` key: a list of
+  lines (never the same twice running), or a greeting, one to three questions and a
+  way out, one choice a line, the ones asked dimmed. A question's `set` gives cases
+  values, so a design can move on from what the player asked. The speaker keeps
+  breathing under the window, and each talk reports `talk:<group>`. LOOK names
+  characters too. `CFG.npcTalkReach` (100) and `npcTalkDepth` (36), with
+  `npcIdleFPS` (3) and `npcWalkFPS` (7), have debug sliders.
+- **The Bad Bar's people in `theStreets`**: the bartender behind the counter, with
+  three questions whose answers hint at the gate and the key, and two regulars
+  with four lines; the level brief and SANDBOX TEST `level-design` list them.
+- **SANDBOX TEST step 12** (`design-12-bar`, `config/debug/designs/12-bar.json`):
+  the bar's people played, a question that moves the design on. The `level-mapping`
+  test ticks the swinging light.
+
+### Changed
+- The message window takes a speaker's name, a line said above the text, choices
+  one per line with some dimmed, a starting choice, and a call each frame; a window
+  opened from another's choice no longer rises in again. Door and item prompts are
+  hidden while a window is open.
+- The action matrix counts talking to a group in its scene as saying something, not
+  a gap, and a question with a `set` as an action of its own.
+- The level-design skill's pages say friendly and neutral characters are built, with
+  two new checked patterns and their pitfalls; the vocabulary page is regenerated.
+
+## [2026.11.26]
+
+### Added
+- **Find and replace in `scripts/renameSelectedLayers.jsx`.** The script asks in a
+  dialog instead of a prompt. Ticking **Find and replace (regular expression)**
+  swaps the naming pattern for Find and Replace fields: Find is matched against
+  each selected name, Replace can use `$1`, `$2`, ... and `$&`, and names that do
+  not match are left alone (`^xyz_(abc)` and `XYZ_$1` turn `xyz_abc` into
+  `XYZ_abc`). The wildcard is `.*`, and `(.*)` keeps what it matched for `$1`
+  (`abc_(.*)` and `XYZ_$1` turn `abc_walk` into `XYZ_walk`); a wildcard over the
+  whole name is replaced once, as in `sed`, not again for the empty text left at
+  its end, and a lone `*` gets a hint to use `.*`. **Every match in a name** and
+  **Ignore case** set the flags. **Include nested layers** reaches inside
+  the selection: Illustrator's selection holds only the outermost items (a
+  selected group, not its groups and paths, and never a layer), so it renames
+  each selected item along with everything in it, at any depth, or with nothing
+  selected the active layer, its sublayers and their art. It is on by default
+  in find and replace and off in pattern mode. A preview line shows how many
+  names change and what the first becomes, and Rename stays disabled until one
+  would. Another script can pass `$.arguments = { find, replace, flags, nested }`;
+  pattern strings work as before.
+- **`scripts/renameSelectedArtboards.jsx`.** Renames artboards the same two ways,
+  from a pattern (`walk_#,0`) or with a find and replace, in the same dialog
+  without the nested layers box. A script cannot read the Artboards panel's
+  selection, so it renames the artboards the selected art overlaps, the active
+  artboard when nothing is selected, or every artboard with **All artboards**
+  ticked, numbered in Artboards panel order. Art bounds are compared in document
+  coordinates whatever coordinate system scripts are set to. Another script can
+  pass `$.arguments = { pattern, all }` or `{ find, replace, flags, all }`.
+- **Support Scripts docs** (`docs/scripts.md`, with a quickstart and a
+  cheatsheet): the Illustrator scripts on the docs site, under Assets.
+
 ## [2026.11.15]
 
 ### Added

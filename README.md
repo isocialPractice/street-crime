@@ -29,6 +29,7 @@ A classic 2.5D side-scrolling beat-em-up built entirely in vanilla HTML5 Canvas 
 | Jump Attack | J/Z or K/X while airborne |
 | Enter a door / interact | E, or push into the door (hold Up) |
 | Take an item | E at it, then YES |
+| Talk to someone who does not fight | E beside them (E: TALK), or TALK on the command line |
 | Items (use, check, combine) | I or Tab |
 | Command line (look, talk, use, take) | Ctrl+I |
 | Pause menu | P or Esc (P resumes; Esc steps back, or resumes); switching to another window pauses too |
@@ -93,7 +94,7 @@ When things happen (the gate breaks, enemies come out of a door) is written in `
 
 Character, enemy and object art is drawn in Adobe Illustrator and exported as one SVG per frame, under `assets/characters/player/`, `assets/characters/enemy/`, `assets/objects/` and `assets/levels/`. Keep the source `.ai` files in `support/`. That folder is git-ignored because source files for detailed game art get large. The two files committed there, `source-player.ai` and `source-enemies.ai`, are examples for trying the scripts.
 
-`scripts/` holds the command-line tooling for those sources. `mapLayers.jsx` renames layers and paths from a JSON layer map, so exported SVGs carry ids the game can use for color and outfit changes. `mapSelectLayers.jsx` selects what that map points at, so you can check it in Illustrator first. `renameSelectedLayers.jsx` renames whatever is selected from one pattern, for quick renaming by hand. `runAdobeScript.pl` runs any Illustrator script from a terminal on Windows or macOS:
+`scripts/` holds the command-line tooling for those sources. `mapLayers.jsx` renames layers and paths from a JSON layer map, so exported SVGs carry ids the game can use for color and outfit changes. `mapSelectLayers.jsx` selects what that map points at, so you can check it in Illustrator first. `renameSelectedLayers.jsx` renames whatever is selected from one pattern or with a find and replace, for quick renaming by hand, and `renameSelectedArtboards.jsx` does the same for artboards. `runAdobeScript.pl` runs any Illustrator script from a terminal on Windows or macOS:
 
 ```sh
 perl scripts/runAdobeScript.pl scripts/mapLayers.jsx doc=support/source-player.ai dry=1

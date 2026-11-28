@@ -21,6 +21,8 @@ function vocabularyMarkdown(game) {
     const rules = game.run('LEVEL_MAP_RULES.map(r => ({ kind: r.kind, label: r.label, restricted: !!r.restricted }))');
     const requireTypes = game.run('LEVEL_MAP_REQUIRE_TYPES');
     const enterTypes = game.run('LEVEL_MAP_ENTER_TYPES');
+    const effects = game.run('JSON.parse(JSON.stringify(LEVEL_MAP_EFFECTS))');
+    const npcTypes = game.run('LEVEL_MAP_NPC_TYPES');
 
     const lines = [
         '# Level design vocabulary',
@@ -56,8 +58,24 @@ function vocabularyMarkdown(game) {
         lines.push(`| ${code(name)} | ${kind} |`);
     }
     lines.push(
+        `| ${code('ANIMATE.<effect>(<key>: <value>, ...)')} | effect, on any layer |`,
+        `| ${code('field-npc(<who>)')} | an area only the characters it names stand in |`,
         '',
         `\`REQUIRE-<type>\` types: ${codes(requireTypes)}. \`ENTER-<type>\` types: ${codes(enterTypes)}.`,
+        '',
+        'Names with arguments are read from the name as typed (`data-name`), then from the id',
+        'Illustrator made of it. Arguments are `key: value`, separated by `,` or `;`; a value',
+        'with no key adds to the key before it.',
+        '',
+        '| Effect | Keys | Words |',
+        '| --- | --- | --- |',
+        ...Object.entries(effects).map(([effect, def]) => {
+            const words = def.keys.filter(key => Array.isArray(def[key]))
+                .map(key => `${key}: ${def[key].join(', ')}`).join('; ');
+            return `| ${code(`ANIMATE.${effect}`)} | ${codes(def.keys)} (needs ${codes(def.required)}) | ${words || '-'} |`;
+        }),
+        '',
+        `\`field-npc(<who>)\` names characters from \`config/npc-assets.json\`, or a type: ${codes(npcTypes)}.`,
         '',
         '## Design file keys',
         '',
@@ -73,7 +91,9 @@ function vocabularyMarkdown(game) {
         `| a \`restricted\` entry | ${codes(V.keys.restricted)} |`,
         `| a case that follows a condition | ${codes(V.keys.caseCondition)} |`,
         `| an \`animate-layers\` move | ${codes(V.keys.animateLayer)} |`,
-        `| a state's \`characters\` (reserved: planned) | ${codes(V.keys.characters)} |`,
+        `| a state's \`characters\` (a draft's form: write a spawn) | ${codes(V.keys.characters)} |`,
+        `| a \`talk\` conversation | ${codes(V.keys.talk)} |`,
+        `| a conversation's \`ask\` question | ${codes(V.keys.talkAsk)} |`,
         '',
         `Also read: ${Object.entries(aliases).map(([from, to]) => `${code(from)} as ${code(to)}`).join(', ')}.`,
         '',
@@ -85,7 +105,8 @@ function vocabularyMarkdown(game) {
     const valueKeys = {
         svg: '`svg`', playerSpawn: '`player.spawn`', animation: '`player.animation`, a spawn\'s `animation`',
         inventory: '`player.inventory`', health: '`player.health`', spawnType: 'a spawn\'s `type`, a group\'s type',
-        pick: '`pick`', order: '`order`', then: '`then`', spawnFrom: '`from` (besides a layer path)',
+        pick: '`pick`', order: '`order`', then: '`then` (an enemy group)',
+        npcThen: '`then` (a friendly or neutral group)', spawnFrom: '`from` (besides a layer path)',
         restrictedType: 'a `restricted` entry\'s `type`', reset: '`reset` list kinds', resetAll: '`reset` (all of it)',
         ease: 'an `animate-layers` move\'s `type`',
     };

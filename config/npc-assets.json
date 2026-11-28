@@ -1,0 +1,36 @@
+{
+  "$schema": "schema/npc-assets.schema.json",
+  "defaults": {
+    "speed": 50,
+    "size": [50, 90],
+    "animations": {
+      "idle": { "mode": "loop", "suffixes": [""] },
+      "walk": { "mode": "loop", "suffixes": ["walk"] }
+    }
+  },
+  "characters": {
+    "BadBartender": {
+      "type": "friendly",
+      "speed": 45,
+      "animations": {
+        "idle": { "mode": "loop", "suffixes": ["idle"] },
+        "walk": { "mode": "loop", "suffixes": ["walk"] }
+      }
+    },
+    "BarGuy": {
+      "type": "neutral",
+      "size": [55, 95],
+      "animations": {
+        "idle": { "mode": "yoyo", "suffixes": ["", "idle"] },
+        "walk": { "mode": "loop", "suffixes": ["walk_1", "walk_2", "walk_3", "walk_4", "walk_5"] }
+      }
+    },
+    "BarGirl": {
+      "type": "neutral",
+      "animations": {
+        "idle": { "mode": "yoyo", "suffixes": ["", "ideal"] },
+        "walk": { "mode": "loop", "suffixes": ["walk_1", "walk_2", "walk_3", "walk_4"] }
+      }
+    }
+  }
+}

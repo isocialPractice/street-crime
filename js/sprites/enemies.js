@@ -767,8 +767,14 @@ function _fetchEnemyAssets(paths) {
 // resolver applies, turned inside out, so the whole set costs about as many
 // round trips as the longest animation has frames instead of one per file.
 async function _warmEnemyAssets() {
+    await _warmEnemyFileBases(_enemyWarmBases());
+}
+
+// _warmEnemyFileBases - the rounds above for any list of file bases, which
+// is how js/sprites/npcs.js warms the friendly and neutral characters' files
+// through this same cache.
+async function _warmEnemyFileBases(bases) {
     if (typeof fetch !== 'function') return;
-    const bases = _enemyWarmBases();
     await _fetchEnemyAssets(bases.map(_enemyAssetPath));
 
     // Nothing at all came back, so fetch is present but cannot serve these (a

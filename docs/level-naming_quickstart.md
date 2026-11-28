@@ -1,7 +1,8 @@
 # Level Naming Quickstart
 
 Build a one-screen level with a walkable street, a door into a shop, a crate stack
-that breaks, and a trigger area, then try it in SANDBOX TEST. About 15 minutes.
+that breaks, a blinking light and a trigger area, then try it in SANDBOX TEST.
+About 15 minutes.
 The full rules are in [level-naming.md](level-naming.md).
 
 ## 1. Make the folders
@@ -25,9 +26,13 @@ OBJECT-crate-stack             a group: the crates' area...
   BREAKABLE-crate-stack        ...with the crates as their own group inside it
 EVENT-alley-ambush             a rect on the ground, further along
 DEPTH-dumpster                 a dumpster on the ground: drawn over whoever walks behind it
+ANIMATE.opacity(range: -30, name: shop-light)
+                               a group around the light in the shop window: it blinks
 ```
 
-Everything else can be named however you like.
+Everything else can be named however you like. Type the last name with its
+brackets, spaces and all: Illustrator keeps it as typed (in `data-name`), and that
+is what the game reads.
 
 ## 3. Export
 
@@ -53,6 +58,7 @@ at it:
   "cfg": { "showHitboxes": true },
   "checklist": [
     { "label": "Break the crates", "event": "break:crate-stack" },
+    { "label": "The shop light blinks", "event": "animate:shop-light" },
     { "label": "Step into the ambush", "event": "event:alley-ambush" },
     { "label": "Enter the shop", "event": "enter:corner-shop" },
     { "label": "Walk back out", "event": "exit:corner-shop" }
@@ -75,3 +81,5 @@ reported there.
 - Make something happen when the crates break: [level-design_quickstart.md](level-design_quickstart.md)
 - Animate a sign: `ANIMATE-<name>` with frames `objects/<name>_0.svg`, `_1`, ... ([level-naming.md](level-naming.md#animate-frame-animation))
 - Lock the door: rename `ENTERABLE-corner-shop` to `RESTRICTED-corner-shop` ([level-naming.md](level-naming.md#restricted-locked-doors))
+- Swing a hanging sign: `ANIMATE.rotate(x: middle, y: top, degrees: 20)` around it ([level-naming.md](level-naming.md#animaterotate-swings-and-spins))
+- Give the shop's clerk the floor behind the counter: a polygon named `field-npc(<character>)` in the interior, outside its `field` ([level-naming.md](level-naming.md#field-npc-where-characters-stand), and the characters in [npcs.md](npcs.md))

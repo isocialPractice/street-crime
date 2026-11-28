@@ -24,6 +24,7 @@
         { "label": "BAD BAR sign animates", "event": "animate:sign-badBar" },
         { "label": "Break the parking gate arm", "event": "break:parking-gate-arm" },
         { "label": "Enter the Bad Bar", "event": "enter:bad-bar" },
+        { "label": "In the bar, a ceiling light swings", "event": "animate:light-bulb-assembly-6" },
         { "label": "Walk back out", "event": "exit:bad-bar" }
       ]
     },
@@ -348,6 +349,38 @@
         { "label": "B6: Beat both guards and walk out: the screen fades and the night starts over", "event": "state:night-over" }
       ]
     },
+    "design-12-bar": {
+      "label": "Design step 12: the Bad Bar's people",
+      "level": "assets/levels/theStreets/",
+      "scene": "level-theStreets.svg",
+      "design": "config/debug/designs/12-bar.json",
+      "sectionWidth": 800,
+      "worldHeight": 600,
+      "spawn": { "minX": 60, "maxX": 220 },
+      "panels": { "debug": true, "checklist": true },
+      "cfg": { "showHitboxes": true },
+      "levelMap": {
+        "enabled": true,
+        "animate": {
+          "default": { "mode": "loop", "fps": 6 },
+          "sign-badBar": { "mode": "yoyo", "fps": 6 }
+        }
+      },
+      "enterables": {
+        "bad-bar": "enterables/badBar.svg"
+      },
+      "checklist": [
+        { "label": "Walk into the Bad Bar", "event": "enter:bad-bar" },
+        { "label": "The bartender is behind the counter, pacing", "event": "spawn:bar-staff" },
+        { "label": "Two regulars are in the room, wandering", "event": "spawn:bar-regulars" },
+        { "label": "A ceiling light swings", "event": "animate:light-bulb-assembly-6" },
+        { "label": "The lamp on the counter blinks", "event": "animate:lamp-light-3" },
+        { "label": "Talk to a regular (E: TALK): a line, never the same twice running", "event": "talk:bar-regulars" },
+        { "label": "Wait at the counter: the bartender comes over; talk to him", "event": "talk:bar-staff" },
+        { "label": "Ask him about the key: the design moves on", "event": "state:tipped-off" },
+        { "label": "Walk back out", "event": "exit:bad-bar" }
+      ]
+    },
     "level-design": {
       "label": "Level design: gate breach (config/levels/theStreets)",
       "level": "assets/levels/theStreets/",
@@ -385,7 +418,10 @@
         { "label": "Or walk out without it: they come, look, and run off", "event": "state:response-flees" },
         { "label": "The response crew comes in from both edges", "event": "spawn:response-crew" },
         { "label": "The warehouse locks again while they stand", "event": "lock:import-export-warehouse" },
-        { "label": "Both crews beaten, then leave the bar: the level starts over", "event": "state:replay" }
+        { "label": "Both crews beaten, then leave the bar: the level starts over", "event": "state:replay" },
+        { "label": "In the Bad Bar (any time): the bartender paces behind the counter", "event": "spawn:bar-staff" },
+        { "label": "Wait at the counter until he comes over, and talk to him (E: TALK)", "event": "talk:bar-staff" },
+        { "label": "Talk to one of the regulars", "event": "talk:bar-regulars" }
       ]
     }
   }

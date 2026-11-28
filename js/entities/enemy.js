@@ -331,9 +331,12 @@ class Enemy extends Entity {
     //   { walk: { x, y } or enemy => ({ x, y }), speed, face }  a walk, its
     //        end worked out when it starts (where the camera is by then)
     //   { wait: seconds }                                       standing still
+    //   { face: 1 | -1 | { x, w } | enemy => ... }  turn: right, left, or
+    //        towards something with an x (and a width), at once
     //   { leave: true }   off the level for good, as fled
     //   { call: enemy => ... }  done at once, between steps
-    // Starts at once when nothing else is running.
+    // Starts at once when nothing else is running. Friendly and neutral
+    // characters (js/entities/npc.js) walk their steps with these same methods.
     queueScript(step) {
         this.scripts.push(step);
         if (!this.script) this._nextScript();
@@ -353,6 +356,10 @@ class Enemy extends Entity {
             }
             if (typeof step.call === 'function') {
                 step.call(this);
+                continue;
+            }
+            if (step.walk === undefined && step.face !== undefined) {
+                this._faceTowards(typeof step.face === 'function' ? step.face(this) : step.face);
                 continue;
             }
             if (step.wait !== undefined) {
@@ -379,6 +386,17 @@ class Enemy extends Entity {
         this.vx = this.vy = 0;
         this.invincible = false;
         this.clampToStageField();
+    }
+
+    // _faceTowards - face right (1), left (-1), or towards something with an x
+    // (and a width): an entity, a point.
+    _faceTowards(to) {
+        if (to === 1 || to === -1) {
+            this.facing = to;
+        } else if (to && Number.isFinite(to.x)) {
+            const mid = to.x + (Number.isFinite(to.w) ? to.w * 0.5 : 0);
+            if (Math.abs(mid - (this.x + this.w * 0.5)) > 0.5) this.facing = mid > this.x + this.w * 0.5 ? 1 : -1;
+        }
     }
 
     // _runScript - one frame of the current script. A walk moves the pose and

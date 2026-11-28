@@ -39,6 +39,10 @@ Two things Illustrator does to names:
   `ENTER-building` and `ENTER-building-2` (the original name is kept in
   `data-name`). A numbered copy keeps its type, and a copied `ANIMATE-` layer shares
   the original's frames.
+- **A name with brackets loses them in its id.** `ANIMATE.opacity(range: -20)`
+  cannot be an id, so Illustrator keeps the name as typed in `data-name` and makes
+  the id of what is left. The game reads those names from `data-name` first: see
+  [Names with arguments](#names-with-arguments).
 
 ## Ids the scene is built from
 
@@ -72,9 +76,13 @@ exactly as written**, so ordinary art names such as `enter-sign` or
 | `DEPTH-<name>` | anything | Art that stands on the ground: cut out of the scenery and drawn in depth order with the characters, so whoever stands above its bottom edge is behind it | `DEPTH-vehicle-red-i`, the parked red car |
 | `negative-space` | inside `field` | A hole in the field that neither the player nor enemies can walk into | the parked red car |
 | `MISSING-`, `SWITCH-`, `USABLE-` | `OBJECT` | **Planned.** Recognised and listed, with a "not built yet" warning | |
+| `ANIMATE.opacity(range: <n>)` | anything | The layer blinks between its own opacity and `<n>` points off it; two values flicker ([ANIMATE.opacity](#animateopacity-blinks-and-flickers)) | `ANIMATE.opacity(range: -20)` around a ceiling bulb in the Bad Bar |
+| `ANIMATE.rotate(x: ..., y: ..., direction: ..., degrees: <n>)` | anything | The layer swings, or spins, about a point of its box ([ANIMATE.rotate](#animaterotate-swings-and-spins)) | the Bad Bar's swinging ceiling light |
+| `field-npc(<who>)` | anything | An area only the friendly or neutral characters it names stand in ([field-npc](#field-npc-where-characters-stand)) | `field-npc(BadBartender)`, the floor behind the Bad Bar's counter |
 
 An id that looks like a map id but matches no rule, such as `ANIMTE-sign`, is
-reported as a likely typo.
+reported as a likely typo, and so is a name with brackets that matches no rule,
+such as `feild-npc(BadBartender)`.
 
 ### ENTERABLE: buildings and other interiors
 
@@ -267,6 +275,164 @@ is: where it is narrower than the border padding on both sides
 (`CFG.fieldBorderPadding`), a character walks along its middle. In `theStreets` the
 sidewalk behind the parked red car is such a strip.
 
+## Names with arguments
+
+Three names take arguments in brackets, and go on any layer: they need no
+`OBJECT`.
+
+| Name | What it does |
+| --- | --- |
+| `ANIMATE.opacity(range: -20)` | blinks the layer: its own opacity, then 20 lower, over and over |
+| `ANIMATE.opacity(range: 10, 15)` | flickers it: changes of 10 to 15, at uneven beats |
+| `ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` | swings it 30 degrees either way about the top middle of its box, like a lamp on its cord |
+| `field-npc(BadBartender)` | marks an area only the bartender stands in |
+
+`ANIMATE-<asset>` (frames, inside an `OBJECT`) and `ANIMATE.<effect>(...)` (an
+effect, on any layer) are told apart by the character after `ANIMATE`. One layer
+takes one effect.
+
+### How Illustrator writes them
+
+A name with brackets cannot be an id. Illustrator keeps the name as typed in
+`data-name`, and makes the id of what is left once spaces and brackets go. A
+space typed in front of the name is kept in `data-name` and becomes a leading
+`_` in the id:
+
+| Layer name, as typed | `data-name` | `id` |
+| --- | --- | --- |
+| `ANIMATE.opacity(range: -20)`, after a space | as typed, space included | `_ANIMATE.opacity_range:_-20_` |
+| `ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` | as typed | `ANIMATE.rotate_x:_middle_y:_top_direction:_both_degrees:_30_` |
+| `field-npc(BadBartender)` | as typed | `field-npc_BadBartender_` |
+| a copy of `ANIMATE.opacity(range: -20)` | as typed | `_ANIMATE.opacity_range:_-20_-2` |
+
+The game reads the name from `data-name`, trimmed, so the leading space does not
+matter. A file saved without `data-name` still works: the same names are read
+from the id, with each run of `_` read as a space and a copy's `-<n>` (after the
+`_` that was the closing bracket) left off.
+
+**Arguments** are `key: value`, separated by `,` or `;`, in any order. A value with
+no `key:` adds to the key before it, so `range: 10, 15` is one key with two values.
+Keys and words are read in any case (`Direction: COUNTER` is `direction: counter`);
+numbers may be negative. `ANIMATE.` is upper case, as every map prefix is;
+`field-npc` may be written in any case.
+
+### ANIMATE.opacity: blinks and flickers
+
+```text
+ANIMATE.opacity(range: <n>)            a blink
+ANIMATE.opacity(range: <a>, <b>)       a flicker
+ANIMATE.opacity(range: <n>, fps: <n>)  at its own rate
+```
+
+**Its own opacity** is the named layer's own `opacity` (attribute, inline style or
+class), 100 for a group with none. Art inside keeps its own: in the Bad Bar the
+glow on the counter is drawn at 30 per cent inside a group at 100, so
+`ANIMATE.opacity(range: 10)` on the group blinks it between 30 and 27.
+
+**Amounts** are points of opacity, -100 to 100, from the layer's own. A positive
+amount raises it, except on a layer at 100, which cannot go higher, so there it
+lowers it. A negative amount always lowers. The result stays between 0 and 100.
+
+| Name | On a layer at | Plays |
+| --- | --- | --- |
+| `ANIMATE.opacity(range: 10)` | 100 | 100, 90, 100, 90, ... |
+| `ANIMATE.opacity(range: -40)` | 100 | 100, 60, 100, 60, ... |
+| `ANIMATE.opacity(range: 15)` | 50 | 50, 65, 50, 65, ... |
+| `ANIMATE.opacity(range: 10, 15)` | 100 | 100, then between 85 and 90, at uneven beats |
+| `ANIMATE.opacity(range: -10, 15)` | 60 | 60, then anywhere between 50 and 75 |
+
+**Beats.** The layer shows its own opacity for a beat, then the changed one for a
+beat, in hard steps. A beat is 2/5 of the layer's fps in whole frames, at least 1:
+2 frames at the sandbox's 6 fps (0.33 s), 4 at 10 (0.4 s).
+
+**A flicker** draws each change between its two amounts, and each beat lasts from
+half to one and a half beats (whole frames, at least 1), so it reads as a failing
+bulb rather than a signal. Its beats come in a run of 12, played over and over,
+drawn from a random seeded by the layer's id: a restart flickers the same way.
+
+**Never more than three flashes a second.** No beat of a blink or a flicker is
+shorter than 1/6 s, whatever the fps (WCAG 2.3.1).
+
+**fps** is the layer's `fps:` argument, else the sandbox test's `levelMap.animate`
+entry for the effect's name, then its `default`, then `CFG.levelAnimateFPS` (6),
+the way `ANIMATE-` frames read theirs.
+
+### ANIMATE.rotate: swings and spins
+
+```text
+ANIMATE.rotate(x: <left | middle | right>, y: <top | center | bottom>,
+               direction: <both | clock | counter>, degrees: <n>, duration: <seconds>)
+```
+
+| Key | Means | Left out |
+| --- | --- | --- |
+| `x`, `y` | the point of the layer's box (at rest) it turns about: `x: middle, y: top` is the top middle, where a lamp's cord meets the ceiling | `middle`, `center` |
+| `direction` | `both`: `degrees` either side of where the art draws it, out and back like a pendulum, slow at the ends (0, +30, 0, -30, 0). `clock`: out to `degrees` clockwise and back. `counter`: the same the other way | `both` |
+| `degrees` | how far it turns. 360 or more turns round and round that way at a steady speed, for a fan or a wheel | required |
+| `duration` | seconds of one whole swing, or one turn | the sandbox test's `levelMap.animate` entry for its name, then `default`, then `CFG.levelRotateCycle` (2.4) |
+
+`degrees: 0` warns that nothing moves. A negative `degrees` is read as its size,
+with a warning: `direction` says which way.
+
+The layer turns in the art's own units, so it keeps its shape although the game
+draws the art wider than it was drawn (an interior's 800 by 600 view of the Bad
+Bar's art is about 12 per cent wider than the art).
+
+### How effects play
+
+- **An effect's name** is what it reports as, `animate:<name>`, and the key its
+  `levelMap.animate` settings go under: its `name:` argument, else the id of the
+  first element inside it with one (the art it wraps), else its own id. The Bad
+  Bar's are `lamp-light-3`, `ligt-bulb-light-3`, `ligt-bulb-light-4` and
+  `light-bulb-assembly-6`.
+- **It is cut out of the background and redrawn in place**, in the same slices as
+  a layer a level design moves, in paint order, so art Illustrator draws over it
+  stays over it. The area it is redrawn in is its box for an opacity effect, and
+  for a rotation the box turned through the whole swing (a full turn takes the
+  circle through its farthest corner). It needs no level design, so a building's
+  interior has its effects too.
+- **On the wall clock**, as `ANIMATE-` frames are: a lamp keeps swinging under the
+  pause screen and a conversation.
+- **prefers-reduced-motion** holds every effect still, at rest.
+- **`animate:<name>`** is reported once a full cycle has had time to play since its
+  scene was entered: two beats of a blink, a flicker's run, one swing or turn. It
+  is timed whether or not the effect is held still, so what a level design waits
+  on never depends on that setting.
+
+In the Bad Bar (`assets/levels/theStreets/enterables/badBar.svg`):
+
+| Layer name | Wraps | Plays |
+| --- | --- | --- |
+| `ANIMATE.opacity(range: 10)` | `lamp-light-3`, the glow on the counter | blinks to 90 |
+| `ANIMATE.opacity(range: -20)` | `ligt-bulb-light-3`, the nearest bulb on the right | blinks to 80 |
+| `ANIMATE.opacity(range: -40)` | `ligt-bulb-light-4`, the farthest bulb on the left | blinks to 60 |
+| `ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` | `light-bulb-assembly-6`, the nearest bulb on the left, cord and all | swings from the top of its cord |
+
+### field-npc: where characters stand
+
+```text
+field-npc(BadBartender)        only the bartender
+field-npc(neutral)             any neutral character
+field-npc(BarGuy, BarGirl)     those two; field-npc([BarGuy, BarGirl]) reads the same
+```
+
+A `field-npc` layer is an area that only the friendly and neutral characters it
+names stand in: character names from `config/npc-assets.json` (in any case), or a
+type, `friendly` or `neutral`.
+
+- **A shape** as `#field` is: a rect, polygon or polyline. Any other shape is
+  replaced by its box, with a warning.
+- **A character's own area** is the first `field-npc` that names it, else the first
+  that names its type, else `#field`. It stays in it, and `negative-space` holes
+  inside it are holes for it too.
+- **Draw it outside `#field`.** The player's field never reaching it is what keeps
+  the player out; one that overlaps `#field` warns. In the Bad Bar,
+  `field-npc(BadBartender)` is the floor behind the counter, to the right of
+  `#field`.
+
+What the characters do there, and how they come to be in a level, is in
+[npcs.md](npcs.md).
+
 ## Naming a layer by path
 
 A level design names places by layer path, not by coordinates:
@@ -290,6 +456,7 @@ wait on:
 | Event | When |
 | --- | --- |
 | `animate:<asset-name>` | an `ANIMATE` piece has shown a full cycle |
+| `animate:<name>` | an `ANIMATE.opacity` or `ANIMATE.rotate` effect has had time to play a full cycle (its name is the art it wraps, or its `name:`) |
 | `animate:<layer>` | a layer the level design moves has got where it was sent ([level-design.md](level-design.md#moving-layers)) |
 | `break:<name>` | a `BREAKABLE` piece breaks |
 | `enter:<name>` | the player goes in through a door of that `ENTERABLE` or `RESTRICTED` |
@@ -311,11 +478,17 @@ of what the player does with items and on the command line
 With **Show Hitboxes** on in debug mode, every map id is outlined on the level
 with its id: doors in green, objects in orange, animations in magenta,
 breakables in yellow, items in cyan, holes in red, trigger areas in blue, locks in
-pink, depth-sorted art in purple, planned layers in grey.
+pink, depth-sorted art in purple, planned layers in grey. An effect is outlined in
+magenta too, labelled with what it does and the art it wraps (`ANIMATE.rotate
+light-bulb-assembly-6`), with the area it can draw in dashed and the point it
+turns about crossed. A `field-npc` area is outlined in teal, labelled with who
+stands in it (`field-npc BadBartender`). The areas moved layers and effects are
+redrawn in are dashed in pale cyan, labelled `MOVES` with what moves there.
 
 SANDBOX TEST also prints the map as a table in the browser console (each id, its
-kind, its parent and where it landed in the world) and warns about anything that
-will not work as its name suggests:
+kind, its parent and where it landed in the world), a table of its effects
+(arguments, pivot, sweep, own opacity) and one of its `field-npc` areas, and warns
+about anything that will not work as its name suggests:
 
 - an id that looks like a map id but matches no rule (`ANIMTE-sign`)
 - an `ENTERABLE` or `RESTRICTED` with no `ENTER-` door inside it
@@ -330,6 +503,35 @@ will not work as its name suggests:
 - a planned prefix (`SWITCH-lever`: recognised, but not built yet)
 - an `INVENTORY-` layer naming an item the test's item catalog does not have (said
   when its scene is first entered)
+- a name with brackets that matches no rule: `feild-npc(BadBartender)`,
+  `ANIMATE_rotate(degrees: 30)` (which is not read as `ANIMATE-` frames either)
+
+And about names with arguments, each under the name as typed:
+
+| Warning | For |
+| --- | --- |
+| `flicker is not an effect; did you mean opacity?` | `ANIMATE.flicker(...)`: the effects are `opacity` and `rotate`. The layer does nothing |
+| `degree is not a key of rotate; did you mean degrees?` | a key the effect does not take |
+| `x: midle is not one of left, middle, right; did you mean middle?` | a word `x`, `y` or `direction` does not take; the default is used |
+| `degrees: thirty is not a number` | a number that is not one |
+| `range is points of opacity, -100 to 100` | a `range` outside that, held to it |
+| `range takes one value (a blink) or two (a flicker)` | more than two values; the first two are read |
+| `needs a range` / `needs degrees` | no `range` on an opacity effect, no `degrees` on a rotation. It does nothing |
+| `degrees: 0, so nothing moves` | a rotation of 0 |
+| `it is inside ANIMATE-sign, which is drawn on its own` | an effect inside an `ANIMATE-`, `BREAKABLE-`, `INVENTORY-` or `DEPTH-` layer, or holding one, or inside another effect. It does nothing |
+| `reports animate:neon too; give one a name: argument` | two effects reporting the same name |
+| `names nobody, so nobody stands in it` | `field-npc()` |
+| `BadBartendr is no character in config/npc-assets.json and no type` | a `field-npc` name that is neither, with the nearest one offered |
+| `overlaps #field, so the player can walk into it` | a `field-npc` drawn over the player's field |
+| `names BarGuy, as ... does; BarGuy stands in ..., the first` | a character named by two areas |
+
+A level design that moves an effect's art, or a layer holding an effect, with
+`animate-layers` is told it cannot: the effect is drawn on its own.
+
+`node scripts/checkLevelDesign.js <test> --layers` lists the same map without a
+browser, each interior's included, with its effects (`ANIMATE.rotate
+light-bulb-assembly-6`, its arguments and what it reports) and its character
+areas (`field-npc_BadBartender_  for BadBartender`).
 
 See [sandbox.md](sandbox.md) for setting up a test.
 
@@ -339,3 +541,5 @@ See [sandbox.md](sandbox.md) for setting up a test.
 - `MISSING-`, `SWITCH-` and `USABLE-`
 - an interior saved as a folder, with rooms of its own
 - levels loaded from `config/levels.json` (today levels are tried in SANDBOX TEST)
+- more effects (scale, a sliding loop, color), and an effect inside an effect
+- a `field-npc` area inside `#field`, a hole for everyone it does not name

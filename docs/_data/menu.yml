@@ -16,6 +16,7 @@
     - { title: Level design, url: /level-design.html }
     - { title: Quickstart, url: /level-design_quickstart.html, sub: true }
     - { title: Cheatsheet, url: /level-design_cheatsheet.html, sub: true }
+    - { title: Friendly and neutral characters, url: /npcs.html }
     - { title: Items and inventory, url: /inventory.html }
     - { title: Level design skill, url: /level-design-skill.html }
     - { title: Quickstart, url: /level-design-skill_quickstart.html, sub: true }
@@ -29,6 +30,9 @@
     - { title: Objects, url: /object-assets.html }
     - { title: Quickstart, url: /object-assets_quickstart.html, sub: true }
     - { title: Cheatsheet, url: /object-assets_cheatsheet.html, sub: true }
+    - { title: Support scripts, url: /scripts.html }
+    - { title: Quickstart, url: /scripts_quickstart.html, sub: true }
+    - { title: Cheatsheet, url: /scripts_cheatsheet.html, sub: true }
 
 - group: Testing
   items:

@@ -17,8 +17,8 @@
 // come from RENDER_VIEW_KINDS, one source per kind of character:
 //   enemy     a page for each { enemy, render } the design's pools name
 //   player    the player as drawn; nothing recolors the player yet
-//   friendly  none until a level design can name them (characters.friendly
-//   neutral   and characters.neutral are reserved, and must be false)
+//   friendly  each friendly or neutral character in config/npc-assets.json
+//   neutral   as drawn; recoloring them is planned
 // A kind that gains characters gets a source of its own there.
 //
 // Opened as config/debug/renders.html?test=<sandbox test>&page=<n>, from the
@@ -31,10 +31,10 @@ const RENDER_VIEW_KINDS = [
       none: 'this design recolors no enemy' },
     { kind: 'player',   label: 'Player',   pages: _renderViewPlayerPages,
       none: 'no player frames loaded' },
-    { kind: 'friendly', label: 'Friendly', pages: () => [],
-      none: 'none yet; a level design cannot name friendly characters (characters.friendly is reserved)' },
-    { kind: 'neutral',  label: 'Neutral',  pages: () => [],
-      none: 'none yet; a level design cannot name neutral characters (characters.neutral is reserved)' },
+    { kind: 'friendly', label: 'Friendly', pages: () => _renderViewNpcPages('friendly'),
+      none: 'config/npc-assets.json has no friendly character' },
+    { kind: 'neutral',  label: 'Neutral',  pages: () => _renderViewNpcPages('neutral'),
+      none: 'config/npc-assets.json has no neutral character' },
 ];
 
 // What is on screen: the sandbox's tests, the one picked, its design's pages
@@ -97,6 +97,20 @@ function _renderViewPlayerPages() {
     if (!anims.size) return [];
     return [{ kind: 'player', title: 'Player', render: null, anims: [...anims.values()],
               note: 'As drawn: nothing recolors the player yet (player outfit and color select is planned).' }];
+}
+
+// _renderViewNpcPages - a page for each friendly or neutral character
+// (config/npc-assets.json), its idle and walk as drawn. They are not drawn
+// from a design, so every test shows them all; nothing recolors them yet.
+function _renderViewNpcPages(type) {
+    return npcNames(type).map(name => ({
+        kind: type, title: name, render: null,
+        anims: Object.entries(ENEMY_CHARS[name]?.animations || {}).map(([anim, def]) => ({
+            name: anim, mode: def.mode, fallback: def.fallbackState,
+            frames: (def.frames || []).map(img => ({ file: img.svgPath, drawn: img, rendered: null, report: null })),
+        })),
+        note: 'As drawn: recoloring friendly and neutral characters is planned.',
+    }));
 }
 
 // renderViewPages - every page a design gives, kind by kind, and a note for

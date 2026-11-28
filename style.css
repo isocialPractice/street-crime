@@ -524,7 +524,8 @@ canvas {
 }
 
 .ui-message-art[hidden] { display: none; }
-.ui-message-art img { width: 64px; height: 64px; }
+/* A character's frame is tall; it keeps its shape in the well. */
+.ui-message-art img { width: 64px; height: 64px; object-fit: contain; }
 
 .ui-message-body {
     position: relative;
@@ -543,11 +544,38 @@ canvas {
 .ui-message-ask { margin-top: 8px; color: var(--wx-text); }
 .ui-message-ask[hidden] { display: none; }
 
+/* A conversation (js/ui/talk.js): who speaks, in the accent, and what the
+   player said, dim above the answer. */
+.ui-message-name,
+.ui-message-said {
+    margin: 0 0 4px;
+    font-size: 14px;
+    letter-spacing: 2px;
+}
+.ui-message-name { color: var(--wx-accent); }
+.ui-message-said { color: var(--wx-text-dim); letter-spacing: 0.5px; font-size: 15px; }
+.ui-message-name[hidden],
+.ui-message-said[hidden] { display: none; }
+
 .ui-message-choices {
     display: flex;
     gap: 28px;
     margin-top: 8px;
 }
+
+/* One choice a line: a conversation's questions, the way out last. The ones
+   not asked yet are bright; asked ones keep the dim text color, still 4.5:1. */
+.ui-message-choices.list {
+    flex-direction: column;
+    gap: 2px;
+}
+.ui-message-choices.list .ui-choice {
+    text-align: left;
+    letter-spacing: 0.5px;
+    color: var(--wx-text);
+}
+.ui-message-choices.list .ui-choice.marked { color: var(--wx-text-dim); }
+.ui-message-choices.list .ui-choice.selected { color: var(--wx-accent); }
 
 .ui-choice {
     font: inherit;

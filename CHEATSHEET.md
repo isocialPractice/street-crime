@@ -23,6 +23,13 @@ or `_`. `-2` copies keep their type.
 | `INVENTORY-<item>` | `OBJECT` | an item to take, E: CHECK | `take:<item>` |
 | `EVENT-<name>` | any | trigger area | `event:<name>` |
 | `DEPTH-<name>` | any | stands on the ground, depth-sorted by its bottom edge | |
+| `ANIMATE.opacity(range: -20)`, `(range: 10, 15)` | any | blinks to 20 lower; flickers by 10 to 15 (points of opacity) | `animate:<art inside>` |
+| `ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` | any | swings (`both`, `clock`, `counter`) or, at 360, spins about that point of its box | `animate:<art inside>` |
+| `field-npc(<who>)` | outside `field` | where only those characters stand: names (`BarGuy, BarGirl`) or a type (`friendly`, `neutral`) | |
+
+Names with brackets are read from the name as typed (`data-name`), then from the id
+Illustrator made of it (`_ANIMATE.opacity_range:_-20_`). Arguments are `key: value`,
+split by `,` or `;`. Effects also take `fps:` or `duration:`, and `name:`.
 
 **Planned:** `ENTER-vehicle`, `MISSING-`, `SWITCH-`, `USABLE-`.
 Paths: `PARENT/CHILD`, such as `RESTRICTED-storage-room/ENTER-building`.
@@ -30,7 +37,7 @@ Paths: `PARENT/CHILD`, such as `RESTRICTED-storage-room/ENTER-building`.
 ## Level design ([level-design](docs/level-design.md))
 
 `config/levels/<level>/level-design.json`:
-`{ "version": 1, "start", "groups", "cases", "restricted": { "<name>": { "until", "type" } }, "look", "states" }`
+`{ "version": 1, "start", "groups", "cases", "restricted": { "<name>": { "until", "type" } }, "look", "talk", "states" }`
 
 | State key | Value |
 | --- | --- |
@@ -39,11 +46,17 @@ Paths: `PARENT/CHILD`, such as `RESTRICTED-storage-room/ENTER-building`.
 | `cases` | `{ "<case>": { "condition": "alive = 0" } }`, followed from this state on |
 | `reset` | `"level"`, or `["break:<n>", "animate:<layer>", "unlock:<n>", "case:<n>"]` |
 | `player` | `spawn` (`left`, `right`, path), `after`, `animation` (`walk`, `idle`), `health` (`full`, `inherit`, `store`), `inventory` (`empty`, `inherit`, `store`) |
-| `spawn` | `[{ group, type: "enemy", from (path or edges), count, pick (random, in-order), pool, order, animation, after, every, then (fight, flee), inherit }]`; a pool entry is a name or `{ "enemy", "count", "re-render", "render": { "<part>": "<palette>" }, "name" }` |
+| `spawn` | `[{ group, type (enemy, friendly, neutral), from (path or edges), in (an enterable), count, pick (random, in-order), pool, order, animation, after, every, then, inherit }]`; a pool entry is a name or `{ "enemy", "count", "re-render", "render": { "<part>": "<palette>" }, "name" }` (`"character"` for friendly and neutral) |
 | `animate-layers` | `[{ layer, position-x, position-y (SVG units from the art's place), type (linear, ease-in, ease-out, ease-in-out), duration, after }]` |
 | `next` | `[{ "on": "<trigger>", "when": { "<case>": true }, "to": "<state>" }]` |
 
-`groups.enemy.<name>`: a crew written once; a state's spawn of it wins key by key.
+`groups.enemy.<name>` (or `friendly`, `neutral`): a group written once; a state's spawn of it wins key by key.
+`then`: an enemy group `fight` or `flee`; a friendly or neutral group `pace` (friendly's
+default), `wander` (neutral's) or `stand`. Friendly and neutral groups are people, never
+counted by `alive`, `defeated:` or `fled:`: with no `from` they are already where the art
+puts them, they wait for `in`'s interior, and they stay there for the run.
+`talk`: `{ "<group, character or type>": ["<line>", ...] }` or
+`{ "greet", "ask": [{ "say", "reply", "set": { "<case>": true } }] (1 to 3), "bye": { "say", "reply" } }`.
 `order`: `random`, `sequence`, `reverse`, `same` (`load`), or a list of names; left
 out, all at once after a door. Conditions: `alive`, `alive:<group>`, `fled:<group>`,
 `inventory:<item>`, `case:`, `state:`, with `=` `!=` `<` `<=` `>` `>=` and a number.
@@ -57,7 +70,8 @@ out, all at once after a door. Conditions: `alive`, `alive:<group>`, `fled:<grou
 | `case:<name>`, `state:<name>` | conditions |
 
 Reports: `state:`, `case:` (turns true), `spawn:`, `defeated:`, `fled:`, `arrive:`,
-`unlock:`, `lock:`, and `animate:<layer>` when a moving layer arrives.
+`unlock:`, `lock:`, and `animate:<layer>` when a moving layer arrives or an effect has played
+a cycle. `talk:<group>` every time the player talks to someone.
 No `version`: a draft, converted with notes.
 
 ## Level design skill ([level-design-skill](docs/level-design-skill.md))
@@ -78,8 +92,9 @@ Catalog (a test's `"items"`, such as `config/debug/items.json`):
 | Key | Does |
 | --- | --- |
 | E at an item | what it is; take it? YES / NO |
+| E beside a friendly or neutral character (E: TALK) | their line, or a conversation: Up / Down, E to ask, Esc for bye |
 | I or Tab | the item screen: USE, CHECK, COMBINE; Esc back |
-| Ctrl+I | the command line: `look`, `talk`, `use <item>`, `take <item>`, `inventory`, `help` |
+| Ctrl+I | the command line: `look`, `talk` (the nearest friendly, neutral or enemy), `use <item>`, `take <item>`, `inventory`, `help` |
 
 ## Characters ([character-assets](docs/character-assets.md))
 
@@ -92,6 +107,8 @@ Enemies in `config/enemy-assets.json`: `"<animation>": { "mode", "suffixes" }`.
 
 Suffix lookup: literal file, then another animation's frames, then `_0`, `_1`, ...
 New enemy: art, config entry, `ENEMY_DEFS` line in `js/entities/enemy.js`.
+Friendly and neutral characters: art in `assets/characters/friendly/` or `neutral/`, an entry in
+`config/npc-assets.json` (`type`, `speed`, `size`, `idle` and `walk`); see [npcs](docs/npcs.md).
 Recolor: a design's pool entry `{ "enemy", "render": { "<part>": "<palette>" } }`, palettes in
 `config/palettes.json`; each shape takes its tone (`vest-mid` → `mid`), outlines stay.
 

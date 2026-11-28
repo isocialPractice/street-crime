@@ -9,10 +9,14 @@
 //
 // The message window types its text out at CFG.textSpeed characters a second
 // (any confirm key shows the rest at once), then asks, if it has a question,
-// with choices picked by Left / Right and E, Enter, J or Space; Esc, K or
-// Backspace picks the last choice (NO). With no question, a confirm key
-// closes it. The mouse works too. With prefers-reduced-motion the text
-// appears whole and nothing slides.
+// with choices picked by Left / Right (Up / Down too) and E, Enter, J or
+// Space; Esc, K or Backspace picks the last choice (NO). With no question, a
+// confirm key closes it. The mouse works too. With prefers-reduced-motion the
+// text appears whole and nothing slides.
+//
+// A conversation (js/ui/talk.js) uses it too: the speaker's name above the
+// text, the line the player said dim above the reply, and the choices one per
+// line, the questions already asked dimmed.
 
 const GameUI = {
     current: null,     // the open overlay's state, or null
@@ -45,26 +49,48 @@ const GameUI = {
     //   ask       a question shown once the text is out, with choices
     //   choices   ['YES', 'NO'], picked as 0, 1; none: confirm closes
     //   art       an item's Image, shown in a well beside the text
+    //   name      who is speaking, in the accent color above the text
+    //   said      a line shown dim above the text, as what it answers
+    //   layout    'row' (the choices side by side) or 'list' (one per line)
+    //   marked    the choices to draw dimmed, by index: questions asked
+    //   selected  the choice picked to start with (0)
+    //   tick      called with dt once a frame while the window is open: the
+    //             speaker keeps breathing while the game under it is still
     //   onChoose  called with the choice (or -1 when closed without one),
     //             after the window has closed, so it may open another
-    message({ text = '', ask = '', choices = [], art = null, onChoose = null } = {}) {
+    message({ text = '', ask = '', choices = [], art = null, name = '', said = '', layout = 'row', marked = [],
+              selected = 0, tick = null, onChoose = null } = {}) {
         if (this.current?.controller) this.close();
         const els = this._mount();
         const state = { kind: 'message', text: String(text), ask: String(ask), choices: [...choices],
-                        selected: 0, shown: 0, onChoose };
+                        name: String(name || ''), said: String(said || ''), layout: layout === 'list' ? 'list' : 'row',
+                        marked: new Set(marked), shown: 0, tick, onChoose,
+                        selected: Number.isInteger(selected) && selected >= 0 && selected < choices.length ? selected : 0 };
         if (this._reducedMotion()) state.shown = state.text.length;
         this.current = state;
-        els.art.hidden = !(art && art.src);
-        if (art && art.src) els.artImg.src = art.src;
+        this.setArt(art);
         els.root.classList.remove('hidden');
-        // Restart the rise-in each time it opens.
-        els.box.classList.remove('rise');
-        void els.box.offsetWidth;
-        els.box.classList.add('rise');
+        // Restart the rise-in each time it opens, but not when it opens from
+        // another's choice (a conversation's reply): it never left.
+        if (!this._chained) {
+            els.box.classList.remove('rise');
+            void els.box.offsetWidth;
+            els.box.classList.add('rise');
+        }
         this._render();
     },
 
-    // update - called once a frame while open, for the typed-out text.
+    // setArt - the Image in the message window's well, or none. A speaker's
+    // frame changes as it breathes, so this is called each time it does.
+    setArt(art) {
+        const els = this._mount();
+        const src = art && art.src ? art.src : '';
+        els.art.hidden = !src;
+        if (src && els.artImg.getAttribute('src') !== src) els.artImg.src = src;
+    },
+
+    // update - called once a frame while open, for the typed-out text, and
+    // the window's tick.
     update(dt) {
         const state = this.current;
         if (state?.controller) {
@@ -72,6 +98,8 @@ const GameUI = {
             return;
         }
         if (!state || state.kind !== 'message') return;
+        if (typeof state.tick === 'function') state.tick(dt);
+        if (this.current !== state) return;
         if (state.shown < state.text.length) {
             state.shown = Math.min(state.text.length, state.shown + dt * Math.max(1, CFG.textSpeed || 40));
             this._render();
@@ -121,7 +149,13 @@ const GameUI = {
     _choose(choice) {
         const onChoose = this.current?.onChoose;
         this.close();
-        if (typeof onChoose === 'function') onChoose(choice);
+        if (typeof onChoose !== 'function') return;
+        this._chained = true;
+        try {
+            onChoose(choice);
+        } finally {
+            this._chained = false;
+        }
     },
 
     _reducedMotion() {
@@ -133,13 +167,19 @@ const GameUI = {
         const els = this._els;
         if (!state || !els) return;
         const typing = state.shown < state.text.length;
+        els.name.textContent = state.name;
+        els.name.hidden = !state.name;
+        els.said.textContent = state.said ? `"${state.said}"` : '';
+        els.said.hidden = !state.said;
         els.text.textContent = state.text.slice(0, Math.floor(state.shown));
         els.ask.textContent = typing ? '' : state.ask;
         els.ask.hidden = typing || !state.ask;
+        els.choices.classList.toggle('list', state.layout === 'list');
         els.choices.replaceChildren(...(typing ? [] : state.choices.map((label, i) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'ui-choice' + (i === state.selected ? ' selected' : '');
+            button.className = 'ui-choice' + (i === state.selected ? ' selected' : '')
+                             + (state.marked.has(i) ? ' marked' : '');
             button.textContent = label;
             button.addEventListener('mouseenter', () => {
                 if (this.current === state) {
@@ -166,6 +206,8 @@ const GameUI = {
             <div class="ui-message-box" role="dialog" aria-live="polite">
                 <div class="ui-message-art"><img alt=""></div>
                 <div class="ui-message-body">
+                    <p class="ui-message-name" hidden></p>
+                    <p class="ui-message-said" hidden></p>
                     <p class="ui-message-text"></p>
                     <p class="ui-message-ask"></p>
                     <div class="ui-message-choices"></div>
@@ -178,6 +220,8 @@ const GameUI = {
             box:     root.querySelector('.ui-message-box'),
             art:     root.querySelector('.ui-message-art'),
             artImg:  root.querySelector('.ui-message-art img'),
+            name:    root.querySelector('.ui-message-name'),
+            said:    root.querySelector('.ui-message-said'),
             text:    root.querySelector('.ui-message-text'),
             ask:     root.querySelector('.ui-message-ask'),
             choices: root.querySelector('.ui-message-choices'),

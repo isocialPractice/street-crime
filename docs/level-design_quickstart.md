@@ -82,5 +82,18 @@ them and the last two rows tick.
   (`INVENTORY-crowbar`, [inventory.md](inventory.md)), add
   `"has-crowbar": { "condition": "inventory:crowbar" }`, and give a step
   `"when": { "has-crowbar": true }`
+- Put a clerk behind the shop's counter: give the character an entry in
+  `config/npc-assets.json` and an area of its own, a `field-npc(ShopClerk)` layer in
+  the shop's art ([npcs.md](npcs.md)), then add to `quiet`
+  `"spawn": [{ "group": "shop-staff", "type": "friendly", "in": "corner-shop", "pool": ["ShopClerk"] }]`.
+  He is there the first time the player walks in, pacing behind the counter, and
+  never fights
+- Give him something to say: add
+  `"talk": { "ShopClerk": { "greet": "Help you?", "ask": [{ "say": "Seen the gang?", "reply": "Out back, by the crates." }], "bye": { "say": "Just looking.", "reply": "Suit yourself." } } }`.
+  E: TALK beside him opens the conversation, and each talk reports
+  `talk:shop-staff`, for a checklist row or a step to wait on
+- Move the design on from what the player asked: declare a case, add
+  `"set": { "asked-about-gang": true }` to the question, and give a step
+  `"on": "case:asked-about-gang"`
 
 The full list of keys and triggers is in [level-design_cheatsheet.md](level-design_cheatsheet.md).

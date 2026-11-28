@@ -12,6 +12,8 @@
 //            one up, "reset" puts it back)
 //   groups   each spawn group: not started, out, beaten or ran off, whether
 //            this spawn runs ("then": "flee"), and which scene it is in
+//   people   each friendly or neutral group: whether it has come, and the
+//            scene it is in. People to talk to, never a crew to beat
 //   broken   breakables broken; taken, items taken; has, items carried
 //   fired    trigger areas already reported (once per run)
 //   opened   locks that opened and stay open (not "type": "condition")
@@ -19,7 +21,9 @@
 //
 // Every action possible at a node is tried: doors in and out, breaking,
 // taking, trigger areas, interact areas, a group being beaten or running
-// off, and whatever else a step waits on. Its effect is applied first (a
+// off, talking to the people of a friendly or neutral group (which says
+// something, not a gap), each of their questions whose "set" gives cases
+// values, and whatever else a step waits on. Its effect is applied first (a
 // door's way out puts the player outside, a take puts the item in hand), as
 // the game does before the director hears the event, then the state's steps
 // for that event are followed in order, as _follow takes the first that
@@ -89,6 +93,7 @@ function normalizeFacts(f) {
         cases: sortedObject(f.cases),
         rules: sortedObject(f.rules),
         groups: sortedObject(Object.fromEntries(Object.entries(f.groups).map(([name, g]) => [name, sortedObject(g)]))),
+        people: sortedObject(Object.fromEntries(Object.entries(f.people || {}).map(([name, g]) => [name, sortedObject(g)]))),
         broken: [...new Set(f.broken)].sort(),
         taken: [...new Set(f.taken)].sort(),
         has: sortedObject(f.has),
@@ -102,6 +107,7 @@ function cloneFacts(f) {
     return {
         s: f.s, inside: f.inside, cases: { ...f.cases }, rules: { ...f.rules },
         groups: Object.fromEntries(Object.entries(f.groups).map(([name, g]) => [name, { ...g }])),
+        people: Object.fromEntries(Object.entries(f.people || {}).map(([name, g]) => [name, { ...g }])),
         broken: [...f.broken], taken: [...f.taken], has: { ...f.has },
         fired: [...f.fired], opened: [...f.opened], visited: [...f.visited],
     };
@@ -191,6 +197,33 @@ function buildMatrix(input) {
         .map(raw => api.spawn(design, raw).spec)
         .filter(spec => spec && spec.type === 'enemy');
     const groupNames = [...new Set(stateNames.flatMap(name => spawnsOf(name).map(spec => spec.group)))];
+    // Friendly and neutral groups: people in a scene, never counted or beaten.
+    const peopleTypes = vocab.values?.spawnType ? vocab.values.spawnType.filter(type => type !== 'enemy') : [];
+    const peopleOf = name => (Array.isArray(states[name]?.spawn) ? states[name].spawn : [])
+        .filter(raw => isObject(raw) && typeof raw.group === 'string')
+        .map(raw => api.spawn(design, raw).spec)
+        .filter(spec => spec && peopleTypes.includes(spec.type));
+    const peopleNames = [...new Set(stateNames.flatMap(name => peopleOf(name).map(spec => spec.group)))];
+    // What each people group says (the design's "talk", by group, then a
+    // character of its pool, then its type), and the questions with a "set",
+    // as actions of their own: "ask <group> #<n>".
+    const talkTable = isObject(design?.talk) ? design.talk : {};
+    const talkKey = name => Object.keys(talkTable).find(key => key.toLowerCase() === String(name ?? '').toLowerCase());
+    const talking = new Set();
+    const asks = new Map();
+    for (const group of peopleNames) {
+        const specs = stateNames.flatMap(name => peopleOf(name)).filter(spec => spec.group === group);
+        const names = specs.flatMap(spec => (Array.isArray(spec.pool) ? api.poolSlots(spec.pool).map(slot => slot.enemy) : []));
+        const key = (Object.prototype.hasOwnProperty.call(talkTable, group) ? group : null)
+                 || names.map(talkKey).find(Boolean) || talkKey(specs[0]?.type);
+        if (!key) continue;
+        talking.add(group);
+        const entry = talkTable[key];
+        (isObject(entry) && Array.isArray(entry.ask) ? entry.ask : []).forEach((ask, i) => {
+            if (!isObject(ask) || !isObject(ask.set) || !Object.keys(ask.set).length) return;
+            asks.set(`ask ${group} #${i + 1}`, { group, say: typeof ask.say === 'string' ? ask.say : `question ${i + 1}`, set: ask.set });
+        });
+    }
     const plannedTotal = new Map();
     for (const group of groupNames) {
         let total = 1;
@@ -379,6 +412,7 @@ function buildMatrix(input) {
         return {
             s: null, inside: null, cases: { ...caseStart }, rules: { ...caseRules },
             groups: Object.fromEntries(groupNames.map(name => [name, { status: 'none', flee: false, scene: null, empty: false, lost: false }])),
+            people: Object.fromEntries(peopleNames.map(name => [name, { out: false, scene: null }])),
             broken: [], taken: [], has: Object.fromEntries([...itemNames].map(name => [name, NO])),
             fired: [], opened: [], visited: [],
         };
@@ -434,6 +468,12 @@ function buildMatrix(input) {
                 lost: false,
             };
         }
+        // People come into their scene ("in", else the one the player is in)
+        // and stay there; a group started again keeps them.
+        for (const spec of peopleOf(name)) {
+            if (f.people[spec.group]?.out) continue;
+            f.people[spec.group] = { out: true, scene: typeof spec.in === 'string' && spec.in.trim() ? spec.in.trim() : f.inside };
+        }
         for (const entry of api.caseEntries(state.cases)) {
             if (entry.condition !== null && api.condition(entry.condition)) f.rules[entry.name] = entry.condition;
         }
@@ -449,6 +489,7 @@ function buildMatrix(input) {
     const named = new Set(allSteps.map(step => api.trigger(step.on)).filter(t => t && !conditionKinds.includes(t.kind)).map(t => t.text));
     const catalogName = id => (isObject(catalog[id]) && typeof catalog[id].name === 'string' ? catalog[id].name : id);
     const labelOf = event => {
+        if (asks.has(event)) return `ask ${asks.get(event).group} "${asks.get(event).say}"`;
         const t = api.trigger(event);
         if (!t) return event;
         switch (t.kind) {
@@ -487,6 +528,8 @@ function buildMatrix(input) {
         if (ways.some(s => s.then !== 'flee')) addAction(`defeated:${group}`);
         if (ways.some(s => s.then === 'flee')) addAction(`fled:${group}`);
     }
+    for (const group of talking) addAction(`talk:${group}`);
+    for (const event of asks.keys()) addAction(event);
     for (const { made } of combinations) if (itemNames.has(made)) addAction(`combine:${made}`);
     for (const id of itemNames) {
         if (isObject(catalog[id]) && isObject(catalog[id].use) && catalog[id].consume === true) addAction(`use:${id}`);
@@ -494,6 +537,21 @@ function buildMatrix(input) {
     for (const event of named) addAction(event);
 
     function actionAt(f, event) {
+        // A question with a "set": asked where its people are, it gives the
+        // cases their values, as a state's "set" does.
+        if (asks.has(event)) {
+            const ask = asks.get(event);
+            const people = f.people[ask.group];
+            if (!people?.out) return { value: NO, why: `${ask.group} have not come` };
+            if (people.scene !== f.inside) return { value: NO, why: `${ask.group} are in ${sceneName(people.scene)}` };
+            const after = cloneFacts(f);
+            for (const [name, value] of Object.entries(ask.set)) {
+                if (typeof value !== 'boolean') continue;
+                delete after.rules[name];
+                after.cases[name] = value;
+            }
+            return { value: YES, effect: after };
+        }
         const t = api.trigger(event);
         const here = f.inside;
         const inScene = key => {
@@ -564,10 +622,20 @@ function buildMatrix(input) {
                 return { value: YES, effect: next };
             }
             case 'spawn': {
+                const people = f.people[t.key];
+                if (people) {
+                    if (!people.out) return { value: NO, why: `${t.key} have not come` };
+                    return people.scene === here ? { value: MAYBE, effect: next } : { value: NO, why: `${t.key} are in ${sceneName(people.scene)}` };
+                }
                 const g = f.groups[t.key];
                 return g && g.status === 'out' ? { value: MAYBE, effect: next } : { value: NO, why: `${t.key} have not come` };
             }
             case 'talk': {
+                const people = f.people[t.key];
+                if (people) {
+                    if (!people.out) return { value: NO, why: `${t.key} have not come` };
+                    return people.scene === here ? { value: YES, effect: next } : { value: NO, why: `${t.key} are in ${sceneName(people.scene)}` };
+                }
                 const g = f.groups[t.key];
                 if (g) return g.status === 'out' && !g.lost && g.scene === here ? { value: YES, effect: next } : { value: NO, why: `${t.key} are not here` };
                 return { value: MAYBE, effect: next };
@@ -753,10 +821,14 @@ function buildMatrix(input) {
             }
             outcomes.sort((a, b) => (a.step ?? 1e9) - (b.step ?? 1e9));
             const never = steps.filter(({ step, index }) => step.on === event && !firedSteps.has(index)).map(({ index }) => index);
+            // Talking to people says something, and a question sets its cases:
+            // neither does nothing, even when no step is waiting on it.
+            const says = asks.has(event) ? `sets ${Object.entries(asks.get(event).set).map(([c, v]) => `${c} ${v}`).join(', ')}`
+                       : event.startsWith('talk:') && talking.has(event.slice(5)) ? 'they say something' : null;
             table.actions.push({
                 event, label: labelOf(event),
-                does: outcomes.map(o => (o.step === null ? 'nothing' : stepText(name, o.step))),
-                nothing: outcomes.some(o => o.step === null),
+                does: outcomes.map(o => (o.step === null ? says || 'nothing' : stepText(name, o.step))),
+                nothing: !says && outcomes.some(o => o.step === null),
                 // Locked for part of the state: worth saying; "not inside" is not.
                 lockedAtTimes: records.some(r => r.why === 'locked' || r.why === 'locked at times'),
                 never: never.map(index => stepText(name, index)),

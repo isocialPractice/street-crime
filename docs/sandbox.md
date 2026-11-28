@@ -79,8 +79,12 @@ Checklist events are anything the level or its design reports: `break:`,
   save.
 - **Show Hitboxes.** Outlines every map id with its name, and shows the level
   design's state box in the bottom-left corner: the current state, the cases (with
-  the conditions they follow), what is locked, each spawn group's counts, what the
-  player carries, the player's entrance and what was stored.
+  the conditions they follow), what is locked, each spawn group's counts, each
+  friendly or neutral group and where it is, what the player carries, the
+  player's entrance and what was stored. Effects (`ANIMATE.opacity`,
+  `ANIMATE.rotate`) are outlined in magenta with the area they can draw in
+  dashed, a `field-npc` area in teal, and a friendly or neutral character's box
+  is labelled with what it is doing, such as `BadBartender pace: walking`.
 
 ## The level design steps
 
@@ -90,7 +94,7 @@ with, one feature at a time on `theStreets`. Each step's own design file is in
 
 | Test | Tries |
 | --- | --- |
-| `level-mapping` | the level map alone: an animated sign, a breakable gate, a bar to go into |
+| `level-mapping` | the level map alone: an animated sign, a breakable gate, a bar to go into, and in the bar a ceiling light that swings (`animate:light-bulb-assembly-6`) and lights that blink |
 | `design-1-restricted` | a locked warehouse door, from the SVG alone |
 | `design-2-states` | states and cases; the gate unlocks the warehouse |
 | `design-3-spawn` | three enemies walk out of the warehouse door |
@@ -101,7 +105,26 @@ with, one feature at a time on `theStreets`. Each step's own design file is in
 | `design-9-conditions` | condition cases, a lock that locks again, `when`, enemies from the edges, a crew coming back with its health, one running off, `reset` |
 | `design-10-inventory` | the item catalog, the key in the warehouse, the item screen, the whistle, the command line, and walking out with or without the key |
 | `design-11-skill` | a level the [level-design skill](level-design-skill.md) wrote from a paragraph: regulars out of the bar's door, guards brought into the warehouse by taking the key, who come back as hurt as they were when the player walks out and in again |
-| `level-design` | the real `config/levels/theStreets/level-design.json`, end to end: the key decides whether the response crew fights or runs |
+| `design-12-bar` | the Bad Bar's people (`config/debug/designs/12-bar.json`): a bartender who paces behind the counter and comes over to a player waiting there, two regulars who wander and stand together chatting, E: TALK and TALK, a regular's lines, a two-question conversation whose key question sets a case that moves the design on |
+| `level-design` | the real `config/levels/theStreets/level-design.json`, end to end: the key decides whether the response crew fights or runs, and the bar's people are there all run |
+
+Step 12's checklist:
+
+| Row | Ticks on |
+| --- | --- |
+| Walk into the Bad Bar | `enter:bad-bar` |
+| The bartender is behind the counter, pacing | `spawn:bar-staff` |
+| Two regulars are in the room, wandering | `spawn:bar-regulars` |
+| A ceiling light swings | `animate:light-bulb-assembly-6` |
+| The lamp on the counter blinks | `animate:lamp-light-3` |
+| Talk to a regular (E: TALK): a line, never the same twice running | `talk:bar-regulars` |
+| Wait at the counter: the bartender comes over; talk to him | `talk:bar-staff` |
+| Ask him about the key: the design moves on | `state:tipped-off` |
+| Walk back out | `exit:bad-bar` |
+
+The `level-design` test ticks the same people as it goes: the bartender there
+(`spawn:bar-staff`), a talk to him (`talk:bar-staff`) and to a regular
+(`talk:bar-regulars`), in the bar at any time.
 
 ## On the published site
 

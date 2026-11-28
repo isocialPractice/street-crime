@@ -35,6 +35,14 @@
 // every building. Standing at it shows E: CHECK, and E says what it is and
 // asks whether to take it. Taking reports "take:<item>".
 //
+// Talking
+// -------
+// Beside a friendly or neutral character (js/entities/npc.js), close enough
+// to talk (CFG.npcTalkReach across between the two boxes, CFG.npcTalkDepth
+// between their feet), with the player on the ground and free, E: TALK shows,
+// and E opens the conversation (js/ui/talk.js). It moves with them, and ranks
+// after doors and items, before plain interact areas.
+//
 // Trigger areas
 // -------------
 // An EVENT-<name> area reports "event:<name>" the first time the player's
@@ -127,6 +135,7 @@ class LevelMapRuntime {
         this._updateAnimations();
         this._updateLayers(dt);
         for (const item of this.items) item.update(dt);
+        for (const npc of this.npcs()) npc.update(dt, player);
         for (const piece of this.breakables) {
             if (piece.broken) this._report('break', piece.name);
         }
@@ -225,6 +234,7 @@ class LevelMapRuntime {
             state.breakables.forEach(piece => piece.restore());
             state.layers.clear();
             state.items = levelMapItems(scene);
+            state.npcs = [];
         }
         this.unlocked.clear();
         this.reported.clear();
@@ -242,10 +252,25 @@ class LevelMapRuntime {
         return this.items.filter(item => !item.taken);
     }
 
+    // ── Friendly and neutral characters ───────────────────────────────────────
+    // npcs - the characters in a scene this run, the one the player is in by
+    // default. Only those move: the rest wait where they were.
+    npcs(scene = this.stage?.scene) {
+        return this.sceneStates.get(scene)?.npcs || [];
+    }
+
+    // addNpc - put a character in a scene for the rest of the run.
+    addNpc(scene, npc) {
+        const state = this.sceneStates.get(scene);
+        if (state) state.npcs.push(npc);
+        return npc;
+    }
+
     // nearby - what lies within range px of the player's feet, nearest first,
     // as [{ kind, key, rect, distance, ref, ... }]: items not taken, doors
-    // (with type and enterable), OBJECT- areas, breakables (with broken), and
-    // enemies standing. Distance is to each thing's box; a door's or an
+    // (with type and enterable), OBJECT- areas, breakables (with broken),
+    // enemies standing, and friendly and neutral characters ("npc", keyed by
+    // their group). Distance is to each thing's box; a door's or an
     // object's reaches down to the ground below it, as its reach does, since
     // it is drawn on a wall the player cannot stand against. What the command
     // line's LOOK and TAKE read.
@@ -282,6 +307,9 @@ class LevelMapRuntime {
             if (enemy.dead || enemy.fled) continue;
             add('enemy', enemy.spawnGroup || enemy.def?.variantOf || enemy.typeId,
                 { x: enemy.x, y: enemy.y, w: enemy.w, h: enemy.h }, { ref: enemy });
+        }
+        for (const npc of this.npcs()) {
+            add('npc', npc.group || npc.name, { x: npc.x, y: npc.y, w: npc.w, h: npc.h }, { ref: npc });
         }
         return things.sort((a, b) => a.distance - b.distance);
     }
@@ -371,9 +399,11 @@ class LevelMapRuntime {
             // layers: layer id -> { x, y, move }, offsets in world px
             // items: what lies there to take, as WorldItems; taken ones stay
             // taken for the run, so going out and back in never brings one back
+            // npcs: the friendly and neutral characters in it (js/entities/
+            // npc.js), who stay where they were while the player is elsewhere
             this.sceneStates.set(scene, {
                 breakables: levelMapBreakables(scene), layers: new Map(),
-                items: levelMapItems(scene, this.notify),
+                items: levelMapItems(scene, this.notify), npcs: [],
             });
         }
         this.breakables = this.sceneStates.get(scene).breakables;
@@ -385,6 +415,7 @@ class LevelMapRuntime {
         this.active     = null;
         this.pushSpot   = null;
         this.pushT      = 0;
+        this.talkSpots  = new Map();   // character -> its E: TALK hotspot
     }
 
     _sceneHotspots(scene) {
@@ -429,10 +460,45 @@ class LevelMapRuntime {
             && feet >= r.y - tol && feet <= r.y + r.h + (spot.gap || 0) + tol;
     }
 
+    // _talkSpot - the friendly or neutral character the player could talk to
+    // now, the nearest in reach, as a hotspot; null when there is none or the
+    // player is not free to (in the air, busy, walking a script, unseen).
+    _talkSpot(player) {
+        if (!player || !player.grounded || player.busy || player.script || player.hidden) return null;
+        let best = null;
+        let bestScore = Infinity;
+        for (const npc of this.npcs()) {
+            if (npc.unheld) continue;
+            const across = Math.max(npc.x - (player.x + player.w), player.x - (npc.x + npc.w), 0);
+            const depth = Math.abs(npc.y + npc.h - (player.y + player.h));
+            if (across > CFG.npcTalkReach || depth > CFG.npcTalkDepth) continue;
+            if (across + depth < bestScore) {
+                best = npc;
+                bestScore = across + depth;
+            }
+        }
+        if (!best) return null;
+        if (!this.talkSpots.has(best)) {
+            this.talkSpots.set(best, { kind: 'talk', type: 'talk', id: `talk:${best.name}`, key: best.group || best.name,
+                                       npc: best, push: null, rect: null, gap: 0 });
+        }
+        return this.talkSpots.get(best);
+    }
+
     _updateHotspots(dt, player) {
         let active = null;
-        for (const spot of this.hotspots) {
+        // E: TALK, after doors and items and before plain interact areas. It
+        // needs no arming: it never goes through anything on its own, and a
+        // bartender coming over to the player brings it to them.
+        const talk = this._talkSpot(player);
+        const spots = talk ? [...this.hotspots.filter(spot => spot.kind !== 'interact'), talk,
+                              ...this.hotspots.filter(spot => spot.kind === 'interact')] : this.hotspots;
+        for (const spot of spots) {
             if (spot.item?.taken) continue;
+            if (spot === talk) {
+                if (!active && !player.held) active = spot;
+                continue;
+            }
             if (!this._inReach(spot, player)) {
                 this.armed.set(spot, true);
                 continue;
@@ -463,6 +529,10 @@ class LevelMapRuntime {
     _use(spot, player) {
         if (spot.kind === 'interact') {
             levelMapEmit('interact', spot.key);
+            return;
+        }
+        if (spot.kind === 'talk') {
+            if (typeof npcTalk === 'function') npcTalk(spot.npc, player);
             return;
         }
         // An item: what it is, and whether to take it (js/entities/items.js).
@@ -653,8 +723,11 @@ class LevelMapRuntime {
     // ── Drawing (called from draw()) ──────────────────────────────────────────
     drawPrompt(player) {
         if (this.fade || !this.active || !player) return;
+        // Not under a window: a conversation or an item's message is the answer to it.
+        if (typeof GameUI !== 'undefined' && GameUI.isOpen()) return;
         const label = this.active.kind === 'interact'  ? 'E: INTERACT'
                     : this.active.kind === 'item'      ? 'E: CHECK'
+                    : this.active.kind === 'talk'      ? 'E: TALK'
                     : this._spotLocked(this.active)    ? 'E: LOCKED'
                     : this.active.type === 'exit'      ? 'E: EXIT'
                     : 'E: ENTER';
@@ -746,12 +819,21 @@ class LevelMapRuntime {
     // one full cycle at the rate it is playing, counted from when its scene was
     // entered. A single frame or a held piece never cycles and so is never
     // reported, which is the right answer for art that is not moving.
+    //
+    // An effect (ANIMATE.opacity, ANIMATE.rotate) is reported the same way,
+    // under the art it wraps, once a whole blink, flicker run, swing or turn
+    // has had time to play. It is timed whether or not prefers-reduced-motion
+    // holds it still, so what a level design waits on never depends on that.
     _updateAnimations() {
         const elapsed = performance.now() / 1000 - this.sceneStartedAt;
         for (const anim of levelSceneAnimations(this.stage?.scene)) {
             const { mode, fps } = levelAnimSettings(this.stage, anim);
             const cycle = anim.cycleSeconds(mode, fps);
             if (cycle > 0 && elapsed >= cycle) this._report('animate', anim.assetName);
+        }
+        for (const effect of this.stage?.scene?.map?.effects || []) {
+            const cycle = levelEffectCycleSeconds(effect, levelEffectSettings(this.stage, effect));
+            if (cycle > 0 && elapsed >= cycle) this._report('animate', effect.name);
         }
     }
 }

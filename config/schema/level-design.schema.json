@@ -22,7 +22,7 @@
     "groups": {
       "description": "Spawn groups defined once, for any state to spawn by name: spawn type, then group name, then the group's keys. A state's spawn names the group in `group` and its own keys win, key by key; a list (`pool`, `order`) is replaced whole.",
       "type": "object",
-      "propertyNames": { "enum": ["enemy"] },
+      "propertyNames": { "enum": ["enemy", "friendly", "neutral"] },
       "additionalProperties": {
         "type": "object",
         "propertyNames": { "$ref": "#/$defs/name" },
@@ -68,6 +68,16 @@
       "additionalProperties": {
         "type": "string",
         "minLength": 1
+      }
+    },
+    "talk": {
+      "description": "What friendly and neutral characters say when the player talks to them (E: TALK, or TALK on the command line), keyed by a friendly or neutral group's name, else a character's name (any case), else a type (\"friendly\", \"neutral\"): the most specific wins. A list of lines (one said at random, never the same twice running), or a conversation. A character with none says a plain line. Each talk reports \"talk:<group>\".",
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          { "$ref": "#/$defs/talkLines" },
+          { "$ref": "#/$defs/talkConversation" }
+        ]
       }
     },
     "states": {
@@ -132,7 +142,7 @@
           "items": { "$ref": "#/$defs/animateLayer" }
         },
         "characters": {
-          "description": "Planned. Friendly and neutral characters are not built yet; a value other than false warns.",
+          "description": "How a draft writes friendly and neutral characters. Write them as a spawn instead, with `type` \"friendly\" or \"neutral\"; a draft's list is converted into one. false says there are none.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -209,12 +219,12 @@
       "additionalProperties": false,
       "properties": {
         "group": {
-          "description": "The group's name, and the group under `groups` it spawns, if there is one. Reports \"spawn:<group>\" when the first one appears and \"defeated:<group>\" when all of them are done.",
+          "description": "The group's name, and the group under `groups` it spawns, if there is one. Reports \"spawn:<group>\" when the first one appears and, for enemies, \"defeated:<group>\" when all of them are done.",
           "$ref": "#/$defs/name"
         },
         "type": {
-          "description": "What to spawn. Only \"enemy\" is built. May be left out when the group is defined under `groups`.",
-          "enum": ["enemy"]
+          "description": "What to spawn: \"enemy\", a crew to beat, or \"friendly\" or \"neutral\", people who do not fight (config/npc-assets.json), who stay in their scene for the run and are never counted by `alive`, `defeated:` or `fled:`. May be left out when the group is defined under `groups`.",
+          "enum": ["enemy", "friendly", "neutral"]
         },
         "count": {
           "description": "How many to spawn. Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool.",
@@ -227,14 +237,14 @@
           "default": "random"
         },
         "pool": {
-          "description": "The enemies to choose from: an enemy's id or art name (\"jumpingjunkie\" or \"JumpingJunkie\"), or { \"enemy\", \"render\" } for one drawn with some parts recolored. Leave out for every enemy that is not a sub-boss or boss in any stage.",
+          "description": "Who to choose from. An enemy group: an enemy's id or art name (\"jumpingjunkie\" or \"JumpingJunkie\"), or { \"enemy\", \"render\" } for one drawn with some parts recolored; left out, every enemy that is not a sub-boss or boss in any stage. A friendly or neutral group: character names from config/npc-assets.json, or { \"character\", \"count\", \"name\" }; left out, every character of its type.",
           "type": "array",
           "minItems": 1,
           "items": {
             "anyOf": [
               {
                 "type": "string",
-                "description": "An enemy's id or art name, in any case."
+                "description": "An enemy's id or art name, or a character's name, in any case."
               },
               { "$ref": "#/$defs/poolEnemy" }
             ]
@@ -242,11 +252,15 @@
         },
         "order": { "$ref": "#/$defs/order" },
         "from": {
-          "description": "Where they come in: a layer they come out of, such as a door (they appear at its foot and walk down into the walkable area), or \"edges\": from just off the view's left and right edges, taking turns.",
+          "description": "Where they come in: a layer they come out of, such as a door (they appear at its foot and walk down into the walkable area), or \"edges\": from just off the view's left and right edges, taking turns. A friendly or neutral group may leave it out: its members are already where the art puts them, each in its own area (a field-npc layer, else #field), when the player walks in.",
           "anyOf": [
             { "const": "edges" },
             { "$ref": "#/$defs/layerPath" }
           ]
+        },
+        "in": {
+          "description": "The ENTERABLE- or RESTRICTED- whose interior they are in, such as \"bad-bar\". The group waits until the player is inside it, and its `from` is a layer there. Left out: the scene the player is in when the state starts.",
+          "$ref": "#/$defs/name"
         },
         "animation": {
           "description": "How they arrive. \"walk\" walks them out of the layer before their AI starts; \"idle\" starts the AI at once.",
@@ -262,12 +276,11 @@
           "$ref": "#/$defs/seconds"
         },
         "then": {
-          "description": "What they do once out. \"fight\" (default), or \"flee\": stand a moment, run off the nearer edge of the view and are gone; the group then reports \"fled:<group>\" instead of \"defeated:<group>\".",
-          "enum": ["fight", "flee"],
-          "default": "fight"
+          "description": "What they do once out. An enemy group: \"fight\" (default), or \"flee\": stand a moment, run off the nearer edge of the view and are gone; the group then reports \"fled:<group>\" instead of \"defeated:<group>\". A friendly or neutral group, while nobody talks to it: \"pace\" (friendly's default) back and forth along its area, stopping now and then and coming over to a player who waits across from it; \"wander\" (neutral's default), walking, stopping, idling and now and then standing with another as if talking; \"stand\", staying where it is.",
+          "enum": ["fight", "flee", "pace", "wander", "stand"]
         },
         "inherit": {
-          "description": "true: bring back the members of this group's last spawn still standing, wherever they are, with the health they had, instead of new ones. `count`, `pick`, `pool` and `order` are not used.",
+          "description": "true: bring back the members of this group's last spawn still standing, wherever they are, with the health they had, instead of new ones. `count`, `pick`, `pool` and `order` are not used. Enemy groups only.",
           "type": "boolean"
         }
       }
@@ -282,6 +295,7 @@
         "pool": { "$ref": "#/$defs/spawnGroup/properties/pool" },
         "order": { "$ref": "#/$defs/order" },
         "from": { "$ref": "#/$defs/spawnGroup/properties/from" },
+        "in": { "$ref": "#/$defs/spawnGroup/properties/in" },
         "animation": { "$ref": "#/$defs/spawnGroup/properties/animation" },
         "after": { "$ref": "#/$defs/spawnGroup/properties/after" },
         "every": { "$ref": "#/$defs/spawnGroup/properties/every" },
@@ -312,13 +326,20 @@
       ]
     },
     "poolEnemy": {
-      "description": "An enemy in a pool written as an object: how many of it, how many of those drawn with some of their parts recolored, and a name for `order` lists. Each has the enemy's own stats.",
+      "description": "An enemy (or, in a friendly or neutral group, a character) in a pool written as an object: how many of it, how many of those drawn with some of their parts recolored, and a name for `order` lists. Each has the enemy's own stats.",
       "type": "object",
-      "required": ["enemy"],
+      "anyOf": [
+        { "required": ["enemy"] },
+        { "required": ["character"] }
+      ],
       "additionalProperties": false,
       "properties": {
         "enemy": {
           "description": "The enemy: its id or art name, in any case.",
+          "type": "string"
+        },
+        "character": {
+          "description": "In a friendly or neutral group: the character, by its name in config/npc-assets.json, in any case. `render` is planned for characters.",
           "type": "string"
         },
         "count": {
@@ -400,6 +421,66 @@
           }
         }
       ]
+    },
+    "talkLines": {
+      "description": "Lines a character says, one at a time, picked at random, never the same twice running.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "talkConversation": {
+      "description": "A conversation: the greeting, 1 to 3 questions the player can ask, and the way out.",
+      "type": "object",
+      "required": ["greet", "ask", "bye"],
+      "additionalProperties": false,
+      "properties": {
+        "greet": {
+          "description": "What the character says first.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ask": {
+          "description": "The questions, shown one per line, the ones asked dimmed.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/talkAsk" }
+        },
+        "bye": {
+          "description": "The last choice, always there (Esc picks it): the player's line and the character's reply, which closes the window.",
+          "type": "object",
+          "required": ["say"],
+          "additionalProperties": false,
+          "properties": {
+            "say": { "type": "string", "minLength": 1 },
+            "reply": { "type": "string" }
+          }
+        }
+      }
+    },
+    "talkAsk": {
+      "description": "A question: what the player says (one line, up to 48 characters), and the reply.",
+      "type": "object",
+      "required": ["say", "reply"],
+      "additionalProperties": false,
+      "properties": {
+        "say": {
+          "description": "The player's line.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "description": "The character's answer, shown with the question dim above it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "set": {
+          "description": "Cases (declared under the top `cases`) given these values when the question is picked, so the design can move on from what the player asked.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "type": "boolean" }
+        }
+      }
     }
   }
 }

@@ -19,19 +19,19 @@ usually learned something, and this file is what gets corrected.
 
 ## Where the game is now
 
-Measured 2026.11.14.
+Measured 2026.11.14; the characters, the sandbox tests and the queue again 2026.11.27.
 
 | | |
 | --- | --- |
 | What it is | A 2.5D side-scrolling beat-em-up in plain HTML5 Canvas and JavaScript, with no build step: 38 scripts under `js/` plus `game.js`, about 14,200 lines |
 | What it plays | Three stages defined in `STAGES` (`js/level/data.js`), run by `LevelMgr`; debug mode with live tuning; SANDBOX TEST, which loads one level from its SVG's layer names and runs its `level-design.json` |
-| Levels from art | One: `theStreets`, with a door, a locked warehouse, a breakable gate, an animated sign, a hole, a key to take, and a design in which the gate breaking sends a crew out of the warehouse, and the key decides whether a second crew fights or runs. Items, an item screen and a command line come with it. Proven in twelve sandbox tests, step by step, the last written by the `level-design` skill from a paragraph |
+| Levels from art | One: `theStreets`, with a door, a locked warehouse, a breakable gate, an animated sign, a hole, a key to take, and a design in which the gate breaking sends a crew out of the warehouse, and the key decides whether a second crew fights or runs. Items, an item screen and a command line come with it. Proven in thirteen sandbox tests, step by step, the last written by the `level-design` skill from a paragraph |
 | Agent skill | `level-design`, in `skills/`, installed for Claude Code, Copilot or Codex by `npm run skills`: turns a description or a level brief into a design, a sandbox test and an art to-do, and checks what every action does in every state |
-| Characters | 24 enemies in `ENEMY_DEFS`: 12 configured in `config/enemy-assets.json`, 13 listed as work in progress |
+| Characters | 24 enemies in `ENEMY_DEFS`: 12 configured in `config/enemy-assets.json`, 13 listed as work in progress. 3 friendly and neutral characters in `config/npc-assets.json`, who never fight: the Bad Bar's bartender, who paces and talks, and its two regulars |
 | Size | 20M, of which `assets/` is 17M (425 SVGs). Illustrator sources live in the git-ignored `support/` |
 | Docs | 18 pages in `docs/`, plus `QUICKSTART.md` and `CHEATSHEET.md`. The site is built by `.github/workflows/pages.yml` and not yet deployed: Pages still publishes in legacy mode |
 | Tests | None automated. Checks, run by hand: `scripts/checkLevelDesign.js` (the game's validator and an action matrix, in node, for any design or every sandbox test), `scripts/checkLevelDesignVocab.js` (vocabulary, schema and the skill's pages and designs), `scripts/installSkills.js --check`, and `scripts/checkAssetCase.js` and `scripts/stageDocs.js`, which the Pages workflow runs. Play is verified with headless browser runs kept out of the repository |
-| Queue | 172 open items and 37 done. 42 are under `## Current`, of which 7 are the user's own (`User Only - Update Assets`) and are not counted as work for anyone else |
+| Queue | 177 open items and 53 done. 41 are under `## Current`, of which 6 are the user's own (`User Only - Update Assets`) and are not counted as work for anyone else |
 | Release mode | Dated: `CHANGELOG.md` entries are `[YYYY.MM.DD]`, with no versions, tags or releases |
 
 **The level format is further along than the game that uses it.** A level built

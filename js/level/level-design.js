@@ -34,15 +34,15 @@ function _levelDesignFreeze(value) {
 // ── Vocabulary ────────────────────────────────────────────────────────────────
 // Every word a level design may use, in one place. The schema's enums, the
 // validator and the docs' cheatsheet are all written from this table.
-const _LEVEL_DESIGN_SPAWN_KEYS = ['group', 'type', 'count', 'pick', 'pool', 'order', 'from', 'animation', 'after', 'every',
-                                  'then', 'inherit'];
+const _LEVEL_DESIGN_SPAWN_KEYS = ['group', 'type', 'count', 'pick', 'pool', 'order', 'from', 'in', 'animation', 'after',
+                                  'every', 'then', 'inherit'];
 
 const LEVEL_DESIGN_VOCAB = _levelDesignFreeze({
     version: 1,
 
     // The keys each object may carry.
     keys: {
-        top:        ['$schema', 'version', 'start', 'groups', 'cases', 'restricted', 'look', 'states'],
+        top:        ['$schema', 'version', 'start', 'groups', 'cases', 'restricted', 'look', 'talk', 'states'],
         restricted: ['until', 'type'],
         state:      ['svg', 'set', 'cases', 'reset', 'player', 'spawn', 'animate-layers', 'characters', 'next'],
         // A case that follows a condition: { "condition": "alive = 0" }.
@@ -53,10 +53,15 @@ const LEVEL_DESIGN_VOCAB = _levelDesignFreeze({
         // that say where it is filed ("groups" > <type> > <group>).
         group:      _LEVEL_DESIGN_SPAWN_KEYS.filter(key => key !== 'group' && key !== 'type'),
         animateLayer: ['layer', 'position-x', 'position-y', 'type', 'duration', 'after'],
-        // A pool entry written as an object: an enemy, how many of it, how
-        // many of those drawn with a render, and a name for "order" lists.
-        poolEntry:  ['enemy', 'render', 'count', 're-render', 'name'],
+        // A pool entry written as an object: an enemy (or, for a friendly or
+        // neutral group, a character), how many of it, how many of those drawn
+        // with a render, and a name for "order" lists.
+        poolEntry:  ['enemy', 'character', 'render', 'count', 're-render', 'name'],
         characters: ['friendly', 'neutral'],
+        // What a friendly or neutral character says: a conversation, and
+        // each of its questions (js/ui/talk.js).
+        talk:       ['greet', 'ask', 'bye'],
+        talkAsk:    ['say', 'reply', 'set'],
         next:       ['on', 'when', 'to'],
     },
 
@@ -69,14 +74,20 @@ const LEVEL_DESIGN_VOCAB = _levelDesignFreeze({
         animation:   ['walk', 'idle'],
         inventory:   ['empty', 'inherit', 'store'],
         health:      ['full', 'inherit', 'store'],
-        spawnType:   ['enemy'],
+        // What a spawn brings: a crew to beat, or people in a scene who do
+        // not fight (config/npc-assets.json): friendly or neutral.
+        spawnType:   ['enemy', 'friendly', 'neutral'],
         pick:        ['random', 'in-order'],
         // The order a group's members come out in, once "pick" has chosen
         // them; "order" may also be a list of names. "load" is "same".
         order:       ['random', 'sequence', 'reverse', 'same', 'load'],
-        // What a group does once it is out: fight, or stand a moment and run
-        // off the nearest edge of the view.
+        // What an enemy group does once it is out: fight, or stand a moment
+        // and run off the nearest edge of the view.
         then:        ['fight', 'flee'],
+        // What a friendly or neutral group does, while nobody talks to it:
+        // pace along its area (friendly's default), wander, stop and chat
+        // (neutral's default), or stand where it is (js/entities/npc.js).
+        npcThen:     ['pace', 'wander', 'stand'],
         // A spawn's "from" may name this instead of a layer: just off the
         // view's left and right edges, taking turns.
         spawnFrom:   ['edges'],
@@ -126,6 +137,15 @@ const LEVEL_DESIGN_VOCAB = _levelDesignFreeze({
     // RESTRICTED, or closes one that follows a condition.
     reports: ['state', 'case', 'spawn', 'defeated', 'fled', 'arrive', 'unlock', 'lock'],
 });
+
+// The spawn types that are people in a scene, not a crew to beat, and what
+// each does when its group says nothing.
+const LEVEL_DESIGN_NPC_TYPES = ['friendly', 'neutral'];
+const LEVEL_DESIGN_NPC_THEN  = { friendly: 'pace', neutral: 'wander' };
+
+function levelDesignIsPeople(type) {
+    return LEVEL_DESIGN_NPC_TYPES.includes(type);
+}
 
 const LEVEL_DESIGN_TRIGGER_RE = /^([a-z]+):([A-Za-z0-9][A-Za-z0-9_-]*)$/;
 const LEVEL_DESIGN_NAME_RE    = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -403,9 +423,11 @@ function _levelDesignMapNames(map) {
     const loose = map.hotspots.filter(spot => !spot.enterable).map(spot => spot.id);
     const restricted = map.enterables.filter(entry => entry.restricted).map(entry => entry.name);
     return {
-        // A moving layer reports animate:<name> too, once it is where it was sent.
+        // A moving layer reports animate:<name> too, once it is where it was
+        // sent, and an effect once it has played a cycle.
         animate:  new Set([...map.animations.map(entry => entry.assetName),
-                           ...(map.layers || []).map(entry => entry.name)]),
+                           ...(map.layers || []).map(entry => entry.name),
+                           ...(map.effects || []).map(entry => entry.name)]),
         break:    new Set(map.breakables.map(entry => entry.name)),
         enter:    new Set([...enterables, ...loose]),
         exit:     new Set(enterables),
@@ -491,6 +513,9 @@ function validateLevelDesign(design, map = null) {
             warn(`${where} names its enemy as an object; it is read the same, written flat: ${JSON.stringify(entry)}`);
         }
         unknownKeys(entry, V.keys.poolEntry, where);
+        if (entry.character !== undefined) {
+            warn(`${where}: "character" is for a friendly or neutral group's entry; an enemy group's names an "enemy"`);
+        }
         if (typeof entry.enemy !== 'string' || !entry.enemy.trim()) {
             warn(`${where} needs "enemy", the enemy to draw`);
             return;
@@ -535,6 +560,50 @@ function validateLevelDesign(design, map = null) {
             }
         }
     };
+    // A friendly or neutral group's pool names characters of its type from
+    // config/npc-assets.json (js/sprites/npcs.js), in any case, or entries
+    // { "character", "count", "name" }. Without the game's tables only the
+    // shape is checked.
+    const characterName = (name, type, where) => {
+        if (typeof npcDefId !== 'function' || typeof NPC_DEFS === 'undefined') return null;
+        const id = npcDefId(name);
+        if (!id) {
+            warn(`${where} names "${name}", which is not a character in config/npc-assets.json`
+               + _levelDesignDidYouMean(name, npcNames()));
+        } else if (NPC_DEFS[id].type !== type) {
+            warn(`${where}: ${NPC_DEFS[id].img} is ${NPC_DEFS[id].type}, not ${type}`);
+        }
+        return id;
+    };
+    const peopleEntry = (entry, where, type) => {
+        if (typeof entry === 'string') {
+            characterName(entry, type, where);
+            return;
+        }
+        if (!_levelDesignIsObject(entry)) {
+            warn(`${where} should be a character's name, or { "character": ..., "count": ... }`);
+            return;
+        }
+        unknownKeys(entry, V.keys.poolEntry, where);
+        if (entry.enemy !== undefined) warn(`${where}: a ${type} group's entry names a "character", not an "enemy"`);
+        const name = entry.character ?? entry.enemy;
+        if (typeof name !== 'string' || !name.trim()) {
+            warn(`${where} needs "character", the character to bring`);
+            return;
+        }
+        characterName(name, type, `${where} "character"`);
+        if (entry.count !== undefined && !(Number.isInteger(entry.count) && entry.count >= 1)) {
+            warn(`${where} "count" should be a whole number, 1 or more`);
+        }
+        if (entry.render !== undefined || entry['re-render'] !== undefined) {
+            warn(`${where}: "render" is planned for ${type} characters, not built yet, so they are drawn as they are`);
+        }
+        if (entry.name !== undefined && (typeof entry.name !== 'string' || !LEVEL_DESIGN_NAME_RE.test(entry.name))) {
+            warn(`${where} "name" should be a name: letters, digits, - and _`);
+        }
+    };
+    const enterableNames = map ? map.enterables.map(entry => entry.name) : null;
+
     // The keys a spawn is also written with ("timeout" for "every"): read all
     // the same, and the file is told which key to write.
     const aliasKeys = (spec, at) => {
@@ -550,8 +619,11 @@ function validateLevelDesign(design, map = null) {
     };
     // The fields of a spawn, or of a group under "groups", each checked where
     // it is written: a group's mistake is reported once, under the group,
-    // however many states spawn it.
-    const spawnFields = (spec, at) => {
+    // however many states spawn it. kind is { type, inside }: the spawn type
+    // and "in" it ends up with, its group's included, which decide what its
+    // pool can name, which "then" words are its own, and where "from" is.
+    const spawnFields = (spec, at, kind = {}) => {
+        const people = levelDesignIsPeople(kind.type);
         aliasKeys(spec, at);
         if (spec.count !== undefined && !(Number.isInteger(spec.count) && spec.count >= 1)) {
             warn(`${at} "count" should be a whole number, 1 or more`);
@@ -564,11 +636,12 @@ function validateLevelDesign(design, map = null) {
         }
         if (spec.pool !== undefined) {
             if (!Array.isArray(spec.pool) || !spec.pool.length) {
-                warn(`${at} "pool" should be a list of enemies`);
+                warn(`${at} "pool" should be a list of ${people ? 'characters' : 'enemies'}`);
             } else {
                 const names = new Set();
                 spec.pool.forEach((entry, n) => {
-                    poolEntry(entry, `${at} "pool" #${n + 1}`);
+                    if (people) peopleEntry(entry, `${at} "pool" #${n + 1}`, kind.type);
+                    else poolEntry(entry, `${at} "pool" #${n + 1}`);
                     const name = levelDesignPoolEntry(entry)?.name;
                     if (!name) return;
                     if (names.has(name.toLowerCase())) warn(`${at} "pool" #${n + 1}: another entry is also named "${name}"`);
@@ -591,22 +664,51 @@ function validateLevelDesign(design, map = null) {
         }
         if (spec.from !== undefined) {
             if (typeof spec.from !== 'string') warn(`${at} "from" should be a layer path, or "edges"`);
-            else if (!V.values.spawnFrom.includes(spec.from)) layerPath(spec.from, `${at} "from"`);
+            else if (people && V.values.spawnFrom.includes(spec.from)) {
+                warn(`${at} "from": "${spec.from}" is for enemy groups; a ${kind.type} group walks in from a layer, `
+                   + 'or, with no "from", is already where the art puts it');
+            } else if (!V.values.spawnFrom.includes(spec.from) && kind.inside === undefined) {
+                // A layer inside an interior is read when its door is first used.
+                layerPath(spec.from, `${at} "from"`);
+            }
+        }
+        if (spec.in !== undefined) {
+            if (typeof spec.in !== 'string' || !spec.in.trim()) {
+                warn(`${at} "in" should name an ENTERABLE- or RESTRICTED- of the level, such as "bad-bar"`);
+            } else if (enterableNames && !enterableNames.includes(spec.in)) {
+                warn(`${at} "in" names "${spec.in}", which is not an ENTERABLE- or RESTRICTED- of the level SVG`
+                   + _levelDesignDidYouMean(spec.in, enterableNames));
+            }
         }
         oneOf(spec.animation, V.values.animation, `${at} "animation"`);
         seconds(spec.after, `${at} "after"`);
         seconds(spec.every, `${at} "every"`);
-        oneOf(spec.then, V.values.then, `${at} "then"`);
+        if (spec.then !== undefined && kind.type !== undefined) {
+            const own = people ? V.values.npcThen : V.values.then;
+            const other = people ? V.values.then : V.values.npcThen;
+            if (other.includes(spec.then)) {
+                const whose = people ? "an enemy group's" : 'what a friendly or neutral group does';
+                warn(`${at} "then" is "${spec.then}", which is ${whose}; ${kind.type === 'enemy' ? 'an' : 'a'} ${kind.type} group can ${own.join(', ')}`);
+            } else {
+                oneOf(spec.then, own, `${at} "then"`);
+            }
+        } else {
+            oneOf(spec.then, [...V.values.then, ...V.values.npcThen], `${at} "then"`);
+        }
         if (spec.inherit !== undefined && typeof spec.inherit !== 'boolean') {
             warn(`${at} "inherit" should be true or false`);
+        }
+        if (people && spec.inherit !== undefined) {
+            warn(`${at} "inherit" is for enemy groups: a ${kind.type} group's members stay where they are for the run`);
         }
     };
     // An "order" list's names, against the pool they choose among: each must
     // find a member, and none more often than the pool has of it. Without a
     // pool (every grunt) the names can only be enemies.
-    const orderNames = (spec, at) => {
+    const orderNames = (spec, at, type = 'enemy') => {
         if (!Array.isArray(spec.order)) return;
         if (!Array.isArray(spec.pool)) {
+            if (levelDesignIsPeople(type)) return;
             spec.order.forEach(name => {
                 if (typeof name === 'string') enemyName(name, `${at} "order"`);
                 else if (Number.isInteger(name)) warn(`${at} "order" has position ${name}, but there is no "pool" to count in`);
@@ -673,9 +775,13 @@ function validateLevelDesign(design, map = null) {
     }
 
     const groups = new Set();
+    const peopleGroups = new Map();   // a friendly or neutral group's name -> its type
     for (const state of Object.values(states)) {
         for (const group of Array.isArray(state?.spawn) ? state.spawn : []) {
-            if (typeof group?.group === 'string') groups.add(group.group);
+            if (typeof group?.group !== 'string') continue;
+            groups.add(group.group);
+            const { spec } = levelDesignSpawn(design, group);
+            if (levelDesignIsPeople(spec?.type)) peopleGroups.set(group.group, spec.type);
         }
     }
 
@@ -704,6 +810,9 @@ function validateLevelDesign(design, map = null) {
             warn(`${at} reads case "${c.name}", which is not in "cases"${_levelDesignDidYouMean(c.name, Object.keys(cases))}`);
         } else if (c.source === 'state' && !stateNames.includes(c.name)) {
             warn(`${at} reads state "${c.name}", which is not in "states"${_levelDesignDidYouMean(c.name, stateNames)}`);
+        } else if ((c.source === 'alive' || c.source === 'fled') && peopleGroups.has(c.name)) {
+            warn(`${at} counts "${c.name}", a ${peopleGroups.get(c.name)} group: its people are never beaten and never `
+               + 'run, so it never counts them');
         } else if ((c.source === 'alive' || c.source === 'fled') && !groups.has(c.name)) {
             warn(`${at} counts group "${c.name}", which no state spawns${_levelDesignDidYouMean(c.name, [...groups])}`);
         } else if (c.source === 'inventory' && itemIds && !itemIds.includes(c.name)) {
@@ -757,8 +866,8 @@ function validateLevelDesign(design, map = null) {
             }
             unknownKeys(Object.fromEntries(Object.entries(def).filter(([key]) => key !== 'group' && key !== 'type')),
                         [...V.keys.group, ...Object.keys(LEVEL_DESIGN_SPAWN_ALIASES)], at);
-            spawnFields(def, at);
-            orderNames(def, at);
+            spawnFields(def, at, { type, inside: def.in });
+            orderNames(def, at, type);
             if (!groups.has(name)) warn(`${at} is defined under "groups", but no state spawns it`);
         }
     }
@@ -790,6 +899,9 @@ function validateLevelDesign(design, map = null) {
                 warn(`${where} waits on "${kind}:${key}", but ${ITEM_CATALOG.path} has no item "${key}"`
                    + _levelDesignDidYouMean(key, itemIds));
             }
+        } else if ((kind === 'defeated' || kind === 'fled') && peopleGroups.has(key)) {
+            warn(`${where} waits on "${kind}:${key}", but "${key}" is a ${peopleGroups.get(key)} group: its people are `
+               + 'never beaten and never run, so it never fires');
         } else if ((kind === 'spawn' || kind === 'defeated' || kind === 'fled') && !groups.has(key)) {
             warn(`${where} waits on group "${key}", which no state spawns${_levelDesignDidYouMean(key, [...groups])}`);
         } else if (mapNames?.[kind] && !mapNames[kind].has(key)) {
@@ -811,14 +923,107 @@ function validateLevelDesign(design, map = null) {
             const named = map ? [...new Set([
                 ...map.objects.map(entry => entry.name), ...map.breakables.map(entry => entry.name),
                 ...map.enterables.map(entry => entry.name), ...(map.items || []).map(entry => entry.name),
+                ...peopleGroups.keys(), ...(typeof npcNames === 'function' ? npcNames() : []),
             ])] : null;
             for (const [name, text] of Object.entries(design.look)) {
                 if (typeof text !== 'string' || !text.trim()) warn(`look "${name}" should be the sentence LOOK says`);
-                if (named && !named.includes(name)) {
+                if (named && !named.some(known => known.toLowerCase() === name.toLowerCase())) {
                     warn(`look "${name}": the level SVG has no OBJECT-, BREAKABLE-, ENTERABLE- or RESTRICTED-${name}`
                        + `${_levelDesignDidYouMean(name, named)} (ignore this if it is inside an interior)`);
                 }
             }
+        }
+    }
+
+    // What friendly and neutral characters say (js/ui/talk.js), by group,
+    // character or type: a list of lines, or a conversation.
+    const characterNames = typeof npcNames === 'function' ? npcNames() : null;
+    if (design.talk !== undefined) {
+        if (!_levelDesignIsObject(design.talk)) {
+            warn('"talk" should be an object of group, character or type names, each a list of lines '
+               + 'or { "greet", "ask", "bye" }');
+        } else {
+            const whoNames = [...peopleGroups.keys(), ...(characterNames || []), ...LEVEL_DESIGN_NPC_TYPES];
+            const wraps = (text, at) => {
+                if (typeof text === 'string' && text.length > 48) {
+                    warn(`${at} is ${text.length} characters, so it wraps onto a second line; keep a choice to 48`);
+                }
+            };
+            for (const [key, value] of Object.entries(design.talk)) {
+                const at = `talk "${key}"`;
+                const known = peopleGroups.has(key) || LEVEL_DESIGN_NPC_TYPES.includes(key)
+                           || (characterNames ? characterNames.some(n => n.toLowerCase() === key.toLowerCase()) : true);
+                if (!known) {
+                    warn(`${at}: no friendly or neutral group of the design, character in config/npc-assets.json, `
+                       + `or type is called "${key}"${_levelDesignDidYouMean(key, whoNames)}`);
+                }
+                if (Array.isArray(value)) {
+                    if (!value.length) warn(`${at} has no lines`);
+                    value.forEach((line, n) => {
+                        if (typeof line !== 'string' || !line.trim()) warn(`${at} line #${n + 1} should be a sentence`);
+                    });
+                    continue;
+                }
+                if (!_levelDesignIsObject(value)) {
+                    warn(`${at} should be a list of lines, or { "greet", "ask", "bye" }`);
+                    continue;
+                }
+                unknownKeys(value, V.keys.talk, at);
+                if (typeof value.greet !== 'string' || !value.greet.trim()) warn(`${at} needs "greet", what they say first`);
+                if (!Array.isArray(value.ask) || value.ask.length < 1 || value.ask.length > 3) {
+                    warn(`${at} "ask" should be 1 to 3 questions, each { "say", "reply" }`);
+                }
+                (Array.isArray(value.ask) ? value.ask : []).forEach((ask, n) => {
+                    const where = `${at} ask #${n + 1}`;
+                    if (!_levelDesignIsObject(ask)) {
+                        warn(`${where} should be { "say", "reply" }`);
+                        return;
+                    }
+                    unknownKeys(ask, V.keys.talkAsk, where);
+                    if (typeof ask.say !== 'string' || !ask.say.trim()) warn(`${where} needs "say", what the player asks`);
+                    else wraps(ask.say, `${where} "say"`);
+                    if (typeof ask.reply !== 'string' || !ask.reply.trim()) warn(`${where} needs "reply", the answer`);
+                    if (ask.set === undefined) return;
+                    if (!_levelDesignIsObject(ask.set)) {
+                        warn(`${where} "set" should be an object of case names and true or false`);
+                        return;
+                    }
+                    for (const [caseName, flag] of Object.entries(ask.set)) {
+                        if (!(caseName in cases)) {
+                            warn(`${where} sets case "${caseName}", which is not in "cases"`
+                               + _levelDesignDidYouMean(caseName, Object.keys(cases)));
+                        }
+                        if (typeof flag !== 'boolean') warn(`${where} sets case "${caseName}" to something other than true or false`);
+                    }
+                });
+                if (!_levelDesignIsObject(value.bye) || typeof value.bye.say !== 'string' || !value.bye.say.trim()) {
+                    warn(`${at} needs "bye", the last choice, { "say", "reply" }; "That is all." is used`);
+                } else {
+                    unknownKeys(value.bye, ['say', 'reply'], `${at} "bye"`);
+                    wraps(value.bye.say, `${at} "bye" "say"`);
+                }
+            }
+        }
+    }
+    // A friendly or neutral group whose characters have nothing to say.
+    const talkFor = name => (_levelDesignIsObject(design.talk)
+        ? Object.keys(design.talk).some(key => key.toLowerCase() === String(name).toLowerCase()) : false);
+    for (const [group, type] of peopleGroups) {
+        if (talkFor(group) || talkFor(type)) continue;
+        const members = new Set();
+        for (const state of Object.values(states)) {
+            for (const raw of Array.isArray(state?.spawn) ? state.spawn : []) {
+                if (!_levelDesignIsObject(raw) || raw.group !== group) continue;
+                const { spec } = levelDesignSpawn(design, raw);
+                const pool = Array.isArray(spec.pool) ? spec.pool : (characterNames && typeof npcNames === 'function' ? npcNames(type) : []);
+                for (const slot of levelDesignPoolSlots(pool)) members.add(slot.enemy);
+            }
+        }
+        const silent = [...members].filter(name => !talkFor(name));
+        if (silent.length) {
+            const plain = type === 'friendly' ? 'They nod and get back to work.' : 'They ignore you.';
+            warn(`group "${group}": ${silent.join(', ')} ${silent.length === 1 ? 'has' : 'have'} nothing under "talk", `
+               + `so TALK gets "${plain}"`);
         }
     }
 
@@ -956,13 +1161,24 @@ function validateLevelDesign(design, map = null) {
                 seenGroups.add(group.group);
             }
             const { spec, def } = levelDesignSpawn(design, group);
+            const people = levelDesignIsPeople(spec.type);
             if (spec.type === undefined) warn(`${at} needs a "type"`);
             oneOf(group.type, V.values.spawnType, `${at} "type"`);
-            spawnFields(group, at);
-            if (typeof spec.from !== 'string') {
+            // A group filed under one type and spawned as another is read as
+            // written, without its group.
+            const filedAs = typeof group.type === 'string' && !def && _levelDesignIsObject(design.groups)
+                ? Object.keys(design.groups).find(t => _levelDesignIsObject(design.groups[t])
+                    && design.groups[t][group.group] !== undefined)
+                : null;
+            if (filedAs && filedAs !== group.type) {
+                warn(`${at} is "type": "${group.type}", but group "${group.group}" is filed under "${filedAs}", `
+                   + 'so it is read without its group');
+            }
+            spawnFields(group, at, { type: spec.type, inside: spec.in });
+            if (!people && typeof spec.from !== 'string') {
                 warn(`${at} needs "from", the layer they come out of${def ? ', here or in its group' : ''}`);
             }
-            if (!def || group.order !== undefined || group.pool !== undefined) orderNames(spec, at);
+            if (!def || group.order !== undefined || group.pool !== undefined) orderNames(spec, at, spec.type);
             // "inherit" brings back the members still standing from an earlier
             // spawn of the group: who they are is settled, so these keys are not.
             if (group.inherit === true) {
@@ -1001,15 +1217,18 @@ function validateLevelDesign(design, map = null) {
             seconds(move.after, `${at} "after"`);
         }
 
+        // A draft's way of writing friendly and neutral characters; version 1
+        // spawns them as groups. false says there are none, and is fine.
         if (state.characters !== undefined) {
             if (!_levelDesignIsObject(state.characters)) {
                 warn(`${where} "characters" should be an object`);
             } else {
                 unknownKeys(state.characters, V.keys.characters, `${where} "characters"`);
                 for (const kind of V.keys.characters) {
-                    if (state.characters[kind] !== undefined && state.characters[kind] !== false) {
-                        warn(`${where}: ${kind} characters are planned, not built yet`);
-                    }
+                    if (state.characters[kind] === undefined || state.characters[kind] === false) continue;
+                    const read = _levelDesignDraftPeople(name, kind, state.characters[kind]);
+                    warn(`${where} "characters" "${kind}" is how a draft writes them; write a spawn, `
+                       + `${JSON.stringify(read || { group: `${name}-${kind}`, type: kind })}, in "spawn"`);
                 }
             }
         }
@@ -1086,6 +1305,8 @@ function validateLevelDesign(design, map = null) {
 //                                           state before b
 //   a later state nothing leads to, after   "next": [{ "on": "defeated:<group>" }] on the
 //     a state that spawns enemies           state before it
+//   "characters": { "neutral": [...] }      "spawn": [{ "group": "<state>-neutral",
+//     (or "friendly")                         "type": "neutral", "pool": [...] }]
 
 // Draft spellings for each player and enemy key, the v1 key first.
 const LEVEL_DESIGN_DRAFT_ALIASES = {
@@ -1289,13 +1510,21 @@ function migrateLevelDesign(draft, map = null) {
             if (enemySrc.spawned !== undefined) noteOnce('spawned-enemy', '"spawned" is not needed for enemies either');
             state.spawn = [group];
         }
-        const others = {};
-        for (const kind of ['friendly', 'neutral']) {
-            if (characters[kind] !== undefined && characters[kind] !== false) others[kind] = characters[kind];
+        const people = [];
+        for (const kind of LEVEL_DESIGN_NPC_TYPES) {
+            if (characters[kind] === undefined || characters[kind] === false) continue;
+            const group = _levelDesignDraftPeople(name, kind, characters[kind]);
+            if (!group) {
+                note(`${where} "characters" "${kind}" could not be read as characters; write a spawn, `
+                   + `{ "group": "${name}-${kind}", "type": "${kind}", "pool": [...] }`);
+                continue;
+            }
+            people.push(group);
+            note(`${where}: "characters": { "${kind}" } is a spawn group, ${JSON.stringify(group)}`);
         }
-        if (Object.keys(others).length) state.characters = others;
         if (Array.isArray(src.next)) state.next = [...src.next];
         if (Array.isArray(src.spawn)) state.spawn = src.spawn;
+        if (people.length) state.spawn = [...(Array.isArray(state.spawn) ? state.spawn : []), ...people];
         if (Array.isArray(state.spawn)) {
             state.spawn = state.spawn.map((group, i) => _levelDesignDraftSpawn(group,
                 `${where} spawn ${typeof group?.group === 'string' ? `"${group.group}"` : `#${i + 1}`}`, note));
@@ -1399,6 +1628,25 @@ function _levelDesignDraftSpawn(group, where, note) {
     return out;
 }
 
+// _levelDesignDraftPeople - a draft's "characters" "friendly" or "neutral" as
+// the spawn version 1 writes, or null when it cannot be read: a list of
+// names is the pool, one name a pool of one, true every character of the
+// type, and an object its spawn keys as they are.
+function _levelDesignDraftPeople(stateName, kind, value) {
+    const group = { group: `${stateName}-${kind}`, type: kind };
+    if (value === true) return group;
+    if (typeof value === 'string' && value.trim()) return { ...group, pool: [value.trim()] };
+    if (Array.isArray(value)) {
+        const pool = value.filter(entry => (typeof entry === 'string' && entry.trim()) || _levelDesignIsObject(entry));
+        return pool.length ? { ...group, pool } : null;
+    }
+    if (_levelDesignIsObject(value)) {
+        const { group: name, type, ...rest } = value;
+        return { ...group, ...(typeof name === 'string' && LEVEL_DESIGN_NAME_RE.test(name) ? { group: name } : {}), ...rest };
+    }
+    return null;
+}
+
 // _levelDesignDraftTrigger - a draft "events" entry as a trigger: the key may
 // already be one ("break:crate"), or "<layer prefix>-<name>" with the kind
 // from the prefix ("breakable-crate") or from the value ("break:met").
@@ -1440,14 +1688,15 @@ function prepareLevelDesign(raw, map = null) {
 // left to the checks.
 function levelDesignEnemyVariants(design) {
     const pools = [];
-    for (const defs of _levelDesignIsObject(design?.groups) ? Object.values(design.groups) : []) {
-        for (const def of _levelDesignIsObject(defs) ? Object.values(defs) : []) {
-            if (_levelDesignIsObject(def) && Array.isArray(def.pool)) pools.push(def.pool);
-        }
+    const enemyDefs = _levelDesignIsObject(design?.groups) && _levelDesignIsObject(design.groups.enemy) ? design.groups.enemy : {};
+    for (const def of Object.values(enemyDefs)) {
+        if (_levelDesignIsObject(def) && Array.isArray(def.pool)) pools.push(def.pool);
     }
     for (const state of _levelDesignIsObject(design?.states) ? Object.values(design.states) : []) {
         for (const group of _levelDesignIsObject(state) && Array.isArray(state.spawn) ? state.spawn : []) {
-            if (_levelDesignIsObject(group) && Array.isArray(group.pool)) pools.push(group.pool);
+            if (!_levelDesignIsObject(group) || !Array.isArray(group.pool)) continue;
+            if (levelDesignIsPeople(levelDesignSpawn(design, group).spec.type)) continue;
+            pools.push(group.pool);
         }
     }
     const found = new Map();
@@ -1557,14 +1806,17 @@ function _levelDesignFlatPoolEntry(entry) {
 // levelDesignPoolEntry - a pool entry read as { enemy, render, count,
 // reRender, name }: a name is one of that enemy, an object brings "count" of
 // it (default 1), the first "re-render" of them (default all) drawn with its
-// "render". Null when the entry is neither, the shorthand string included.
+// "render". A friendly or neutral group's entry names a "character", read the
+// same way, into "enemy". Null when the entry is neither, the shorthand
+// string included.
 function levelDesignPoolEntry(entry) {
     if (typeof entry === 'string') {
         return entry.trim() && !levelDesignShorthandEnemy(entry)
             ? { enemy: entry.trim(), render: null, count: 1, reRender: 0, name: null } : null;
     }
     if (!_levelDesignIsObject(entry)) return null;
-    const flat = _levelDesignIsObject(entry.enemy) ? _levelDesignFlatPoolEntry(entry) : entry;
+    const read = _levelDesignIsObject(entry.enemy) ? _levelDesignFlatPoolEntry(entry) : entry;
+    const flat = typeof read.enemy !== 'string' && typeof read.character === 'string' ? { ...read, enemy: read.character } : read;
     if (typeof flat.enemy !== 'string' || !flat.enemy.trim()) return null;
     const render = _levelDesignIsObject(flat.render) && Object.keys(flat.render).length ? flat.render : null;
     const count = Number.isInteger(flat.count) && flat.count >= 1 ? flat.count : 1;
@@ -1790,6 +2042,19 @@ function _levelDesignFieldPoint(stage, feet) {
 // and are beaten (as the last one falls, not once its body has faded), or
 // "fled:<group>" when any of them ran off.
 //
+// A state's friendly and neutral groups ("type": "friendly" or "neutral") are
+// people in a scene, not a crew: kept apart from the enemy groups, so
+// "alive", "defeated:" and "fled:" never count them. A group with "in" waits
+// until the player is inside that ENTERABLE or RESTRICTED; one without lives
+// in the scene the player is in when the state starts. The first time the
+// player is there, its members are: already where the art puts them (each at
+// a different place in its own area, a field-npc layer or #field) with no
+// "from", or walking in from that layer as enemies do. Each then does its
+// group's "then": "pace", "wander" or "stand" (js/entities/npc.js). They stay
+// in their scene for the run, where they were, while the player comes and
+// goes, and "spawn:<group>" is reported when they first appear. A group
+// started again while its members are still there keeps them.
+//
 // A state's "animate-layers" are sent when the state is entered, each once
 // its "after" is up, and the runtime slides them (LevelMapRuntime.moveLayer).
 // "position-x" and "position-y" are where the layer goes, measured from where
@@ -1838,6 +2103,7 @@ class LevelDirector {
         this.heard    = new Set();      // "<kind>:<key>" heard this run
         this.queue    = [];             // heard, not yet handled
         this.groups   = new Map();      // spawn group name -> its progress
+        this.people   = new Map();      // friendly or neutral group name -> its progress
         this.layerMoves = [];           // "animate-layers" still waiting on their "after"
         this.time     = 0;              // seconds of play since the design started
         this.started  = false;
@@ -1902,6 +2168,7 @@ class LevelDirector {
             : this._isCondition(step.on) && this._holds(step.on)))) { /* keep moving */ }
         this._updateEntrance();
         this._updateGroups();
+        this._updatePeople();
         this._updateLayerMoves();
         // Again before the locks, which read cases: a state entered this frame
         // may have started groups that change them.
@@ -1932,6 +2199,19 @@ class LevelDirector {
                 ids:      group.enemies.map(enemy => enemy.typeId),
                 order:    group.order,
                 queue:    group.queue.map(slot => slot.id),
+            })),
+            people: [...this.people.values()].map(group => ({
+                name:    group.name,
+                type:    group.type,
+                then:    group.then,
+                in:      group.in,
+                total:   group.queue.length,
+                placed:  group.placed,
+                waiting: group.placed < group.queue.length && !this._peopleStage(group),
+                members: group.members.map(npc => ({
+                    name: npc.name, doing: npc.doing || npc.state,
+                    x: Math.round(npc.x), y: Math.round(npc.y),
+                })),
             })),
         };
     }
@@ -2123,6 +2403,13 @@ class LevelDirector {
         else if (!value && was) this._forget(`case:${name}`);
     }
 
+    // setCases - cases given values from outside a state, as a conversation's
+    // question does with its "set" (js/ui/talk.js): as a state's "set", so a
+    // step waiting on one of them fires on the next update.
+    setCases(set) {
+        this._applySet(set);
+    }
+
     // _applySet - a state's "set". A case that was following a condition
     // stops following it and keeps the value given.
     _applySet(set) {
@@ -2210,6 +2497,8 @@ class LevelDirector {
                     .find(spawn => _levelDesignIsObject(spawn) && spawn.group === name && spawn.inherit !== true);
                 if (!raw) continue;
                 const { spec } = levelDesignSpawn(this.design, raw);
+                // People are never there to beat.
+                if (spec.type !== 'enemy') break;
                 total = Number.isInteger(spec.count) && spec.count >= 1 ? spec.count
                       : Array.isArray(spec.pool) ? levelDesignPoolSlots(spec.pool).length : 1;
                 break;
@@ -2270,6 +2559,7 @@ class LevelDirector {
         this.heard.clear();
         this.queue.length = 0;
         this.groups.clear();
+        this.people.clear();
         this.layerMoves.length = 0;
         // The start state first, whose "player" rules may empty what the
         // player carries: conditions read after it, so a case such as
@@ -2307,13 +2597,22 @@ class LevelDirector {
         for (const raw of Array.isArray(list) ? list : []) {
             if (!_levelDesignIsObject(raw) || typeof raw.group !== 'string') continue;
             const { spec } = levelDesignSpawn(this.design, raw);
+            if (levelDesignIsPeople(spec.type)) {
+                this._startPeople(spec, byDoor);
+                continue;
+            }
             if (spec.type !== 'enemy') {
                 this.notify(`spawn "${spec.group}": type "${spec.type}" is not built, so nobody comes`);
                 continue;
             }
             const edges = LEVEL_DESIGN_VOCAB.values.spawnFrom.includes(spec.from);
-            const place = edges ? { stage: this.runtime ? this.runtime.stage : this.stage, region: null }
-                                : this._findLayer(spec.from);
+            // "in" an interior the player is not in yet: its layer is found
+            // there, the first time they are (_updateGroups).
+            const inside = typeof spec.in === 'string' && spec.in.trim() ? spec.in.trim() : null;
+            const later = !!inside && !this._insideOf(inside);
+            const place = later ? { stage: null, region: null }
+                        : edges ? { stage: this.runtime ? this.runtime.stage : this.stage, region: null }
+                        : this._findLayer(spec.from);
             if (!place) {
                 this.notify(`spawn "${spec.group}": there is no layer "${spec.from}" here, so nobody comes out`);
                 continue;
@@ -2348,9 +2647,11 @@ class LevelDirector {
             this.groups.set(spec.group, {
                 name:     spec.group,
                 stage:    place.stage,
+                in:       inside,
+                from:     spec.from,
                 edges,
-                rect:     edges ? null : place.region.world,
-                gap:      edges ? 0 : levelFieldGapBelow(place.stage, place.region.world),
+                rect:     edges || later ? null : place.region.world,
+                gap:      edges || later ? 0 : levelFieldGapBelow(place.stage, place.region.world),
                 total:    queue.length,
                 walk:     spec.animation !== 'idle',
                 flee:     spec.then === 'flee',
@@ -2389,10 +2690,38 @@ class LevelDirector {
         return null;
     }
 
+    // _insideOf - whether the player is inside an ENTERABLE or RESTRICTED's
+    // interior now, the innermost one.
+    _insideOf(name) {
+        const frame = this.runtime?.stack[this.runtime.stack.length - 1];
+        return !!frame && frame.key === name;
+    }
+
+    // _settleGroupIn - a group "in" an interior, the first time the player is
+    // inside it: its scene and the layer it comes out of are found there.
+    // False when that layer is not there either, which is said once.
+    _settleGroupIn(group) {
+        if (group.stage || !group.in || !this._insideOf(group.in)) return !!group.stage;
+        const stage = this.runtime.stage;
+        if (!group.edges) {
+            const region = levelMapFind(stage.scene?.map, group.from);
+            if (!region) {
+                this.notify(`spawn "${group.name}": there is no layer "${group.from}" in ${group.in}, so nobody comes out`);
+                group.total = group.spawned;
+                return false;
+            }
+            group.rect = region.world;
+            group.gap = levelFieldGapBelow(stage, region.world);
+        }
+        group.stage = stage;
+        return true;
+    }
+
     _updateGroups() {
         for (const group of this.groups.values()) {
+            if (group.spawned < group.total && group.in && !group.stage) this._settleGroupIn(group);
             if (group.spawned < group.total) {
-                const here = !this.runtime || this.runtime.stage === group.stage;
+                const here = !this.runtime || (!!group.stage && this.runtime.stage === group.stage);
                 if (!here) {
                     // Inside somewhere else: the next one waits for the
                     // player's return rather than piling up.
@@ -2511,6 +2840,164 @@ class LevelDirector {
             face:  'travel',
         });
         enemy.queueScript({ leave: true });
+    }
+
+    // ── Friendly and neutral groups ───────────────────────────────────────────
+    // _startPeople - a friendly or neutral group, set going: its members drawn
+    // from the pool as an enemy group's are ("pick", "count", "order"), the
+    // characters of its type when it names none. They appear when the player
+    // is first in their scene (_updatePeople). A group whose members are
+    // still there keeps them, and adds no more.
+    _startPeople(spec, byDoor) {
+        const name = spec.group;
+        const type = spec.type;
+        if (!this.runtime) {
+            this.notify(`spawn "${name}": ${type} characters need the level map, so nobody comes`);
+            return;
+        }
+        const before = this.people.get(name);
+        if (before && before.members.some(npc => this.runtime.npcs(before.stage?.scene).includes(npc))) return;
+        const pool = Array.isArray(spec.pool) ? spec.pool : npcNames(type);
+        const slots = levelDesignPoolSlots(pool).map(slot => ({ ...slot, id: npcDefId(slot.enemy) }))
+            .filter(slot => slot.id && NPC_DEFS[slot.id].type === type);
+        if (!slots.length) {
+            this.notify(`spawn "${name}": its pool has no ${type} characters, so nobody comes`);
+            return;
+        }
+        const total = Number.isInteger(spec.count) && spec.count >= 1 ? spec.count : slots.length;
+        const order = spec.order !== undefined ? spec.order : byDoor ? 'same' : null;
+        const queue = levelDesignOrderRoster(Array.from({ length: total }, _levelDesignPicker(slots, spec.pick)), order);
+        const seconds = value => (typeof value === 'number' && value >= 0 ? value : 0);
+        const together = order === 'same' || order === 'load';
+        this._forget(`spawn:${name}`);
+        this.people.set(name, {
+            name, type,
+            then:   LEVEL_DESIGN_VOCAB.values.npcThen.includes(spec.then) ? spec.then : LEVEL_DESIGN_NPC_THEN[type],
+            in:     typeof spec.in === 'string' && spec.in.trim() ? spec.in.trim() : null,
+            // Without "in", the scene the player is in now.
+            stage:  typeof spec.in === 'string' && spec.in.trim() ? null : this.runtime.stage,
+            from:   typeof spec.from === 'string' && !LEVEL_DESIGN_VOCAB.values.spawnFrom.includes(spec.from) ? spec.from : null,
+            walk:   spec.animation !== 'idle',
+            after:  seconds(spec.after),
+            every:  together ? 0 : seconds(spec.every),
+            queue,
+            nextAt: null,
+            door:   null,
+            placed: 0,
+            members: [],
+        });
+    }
+
+    // _peopleStage - the stage a group lives in, when the player is in it now;
+    // else null. A group with "in" lives in that interior, found the first
+    // time the player is inside it.
+    _peopleStage(group) {
+        if (!this.runtime) return null;
+        if (group.in && !group.stage) return this._insideOf(group.in) ? this.runtime.stage : null;
+        return this.runtime.stage === group.stage ? group.stage : null;
+    }
+
+    // _updatePeople - bring each group's members on once the player is in
+    // their scene: all at once where the art puts them, or out of their
+    // "from" layer one every "every" seconds after "after".
+    _updatePeople() {
+        for (const group of this.people.values()) {
+            if (group.placed >= group.queue.length) continue;
+            const stage = this._peopleStage(group);
+            if (!stage) continue;
+            group.stage = stage;
+            if (group.from && !group.door) {
+                const region = levelMapFind(stage.scene?.map, group.from);
+                if (region) {
+                    group.door = { rect: region.world, gap: levelFieldGapBelow(stage, region.world) };
+                } else {
+                    this.notify(`spawn "${group.name}": there is no layer "${group.from}" in `
+                              + `${group.in || 'this scene'}, so they are where the art puts them instead`);
+                    group.from = null;
+                }
+            }
+            if (!group.from) {
+                while (group.placed < group.queue.length) this._placePerson(group, null);
+                continue;
+            }
+            if (group.nextAt === null) group.nextAt = this.time + group.after;
+            while (group.placed < group.queue.length && this.time >= group.nextAt) {
+                this._placePerson(group, group.door);
+                group.nextAt += group.every;
+            }
+        }
+    }
+
+    // _placePerson - the group's next member, in its scene for the run, doing
+    // what its group does: at a place of its own in its area (on its lane, for
+    // a pacer), or walking in from the foot of door to one.
+    _placePerson(group, door) {
+        const i = group.placed;
+        const slot = group.queue[i];
+        const stage = group.stage;
+        const npc = new Npc(0, 0, slot.id, stage, { group: group.name });
+        const behavior = npcBehavior(group.then, npc, { runtime: this.runtime, seed: `${group.name}:${npc.name}:${i}` });
+        const feet = this._personSpot(npc, group, behavior);
+        if (door) {
+            const footX = door.rect.x + door.rect.w * 0.5;
+            const footY = door.rect.y + door.rect.h;
+            npc.x = footX - npc.w * 0.5;
+            npc.y = footY - npc.h;
+            if (group.walk) {
+                // Out of the door it is not yet held to its area.
+                npc.unheld = true;
+                npc.queueScript({ walk: { x: feet.x - npc.w * 0.5, y: feet.y - npc.h }, speed: npc.speed, face: 'travel' });
+            } else {
+                npc.x = feet.x - npc.w * 0.5;
+                npc.y = feet.y - npc.h;
+            }
+            npc.queueScript({ call: n => {
+                n.unheld = false;
+                n.clampToStageField();
+                n.behavior = behavior;
+            } });
+        } else {
+            npc.x = feet.x - npc.w * 0.5;
+            npc.y = feet.y - npc.h;
+            npc.clampToStageField();
+            npc.facing = npcRoomSide(npc);
+            npc.behavior = behavior;
+        }
+        this.runtime.addNpc(stage.scene, npc);
+        group.members.push(npc);
+        group.placed++;
+        if (group.placed === 1) this._report('spawn', group.name);
+    }
+
+    // _personSpot - a feet point in a character's own area for it to stand at:
+    // somewhere along its lane for a pacer; else a place clear of the way
+    // out, of the player and of the others already there.
+    _personSpot(npc, group, behavior) {
+        const stage = npc.areaStage;
+        if (group.then === 'pace') {
+            const lane = npcPaceLane(npc);
+            if (lane) return _npcLanePoint(lane, behavior.random());
+        }
+        const avoid = npcWayOut(this.runtime);
+        const others = this.runtime.npcs(group.stage.scene);
+        const p = this._player();
+        let best = null;
+        let bestScore = -Infinity;
+        for (let i = 0; i < 40; i++) {
+            const spot = sampleStageFieldPoint(stage);
+            if (!spot || !_npcStandable(stage, spot) || avoid.some(rect => _npcInRect(spot, rect))) continue;
+            const clear = Math.min(
+                ...others.map(o => Math.hypot(o.x + o.w * 0.5 - spot.x, (o.y + o.h - spot.y) * 2)),
+                p ? Math.hypot(p.x + p.w * 0.5 - spot.x, (p.y + p.h - spot.y) * 2) : Infinity,
+                Infinity,
+            );
+            if (clear >= npc.w * 2) return spot;
+            if (clear > bestScore) {
+                best = spot;
+                bestScore = clear;
+            }
+        }
+        return best || _levelDesignFieldPoint(stage, { x: npc.x + npc.w * 0.5, y: npc.y + npc.h });
     }
 
     // ── Moving layers ─────────────────────────────────────────────────────────

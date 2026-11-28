@@ -456,7 +456,101 @@ street is quiet once everyone is down."
 ```
 
 **Second time.** Talking is reported every time; only the state it is heard in decides.
-**Built**; someone who talks and never fights is **planned**.
+**Built.** Someone who talks and never fights is a friendly or neutral group (A
+shopkeeper who answers).
+
+### A shopkeeper who answers
+
+**Technique.** People who never fight: someone behind a counter who answers what the
+player asks, and others who mill about (an adventure game's conversation).
+
+**Brief.** "Inside the corner shop, the clerk paces behind the counter and answers two
+questions; two regulars wander the shop and now and then stand together chatting."
+
+**Art.** Nothing new is needed: friendly and neutral characters stand in `field`. A
+clerk kept behind a counter gets an area of his own, a `field-npc(<name>)` layer drawn
+outside `field`, which the player never walks into. The characters are the ones in
+`config/npc-assets.json`, by name, whatever the group is called.
+
+**Design.** Friendly and neutral groups go under `groups` > `friendly` or `neutral`.
+`in` names the building they are in; with no `from` they are already where the art
+puts them when the player walks in, and they stay there for the run. `talk` says what
+they say: by group, by character, or by type.
+
+<!-- checked -->
+```json
+{
+  "version": 1,
+  "start": "street",
+  "groups": {
+    "friendly": { "shop-staff": { "in": "corner-shop", "pool": ["BadBartender"], "then": "pace" } },
+    "neutral": { "shop-regulars": { "in": "corner-shop", "pool": ["BarGuy", "BarGirl"], "then": "wander" } }
+  },
+  "talk": {
+    "shop-staff": {
+      "greet": "Help you?",
+      "ask": [
+        { "say": "Seen anything odd today?", "reply": "Only you." },
+        { "say": "Busy day?", "reply": "Never is." }
+      ],
+      "bye": { "say": "Just looking.", "reply": "Suit yourself." }
+    },
+    "neutral": ["Busy.", "Not now.", "Mind the step."]
+  },
+  "states": {
+    "street": { "svg": "loads", "spawn": [{ "group": "shop-staff" }, { "group": "shop-regulars" }] }
+  }
+}
+```
+
+**Second time.** Talking is every time: a list says another line (never the same twice
+running), a conversation starts again with every question there. The people stay where
+they were while the player is out, and `"reset": "level"` brings them back once.
+`alive`, `defeated:` and `fled:` never count them. **Built.**
+
+### A question that opens the way
+
+**Technique.** Asking the right question moves the story on: a clue.
+
+**Brief.** "Asked about the back room, the clerk says how to get in, and it opens."
+
+**Design.** A question's `set` gives a case its value when the player picks it; a step
+on `case:<name>`, or a `restricted` entry's `until`, does the rest.
+
+<!-- checked -->
+```json
+{
+  "version": 1,
+  "start": "street",
+  "cases": { "asked-clerk": false },
+  "restricted": { "back-room": { "until": "case:asked-clerk" } },
+  "groups": {
+    "friendly": { "clerk": { "in": "corner-shop", "pool": ["BadBartender"] } }
+  },
+  "talk": {
+    "clerk": {
+      "greet": "Help you?",
+      "ask": [
+        { "say": "What is in the back room?", "reply": "Stock. The door sticks; push it hard.", "set": { "asked-clerk": true } },
+        { "say": "Busy day?", "reply": "Never is." }
+      ],
+      "bye": { "say": "Just looking.", "reply": "Suit yourself." }
+    }
+  },
+  "states": {
+    "street": {
+      "svg": "loads",
+      "spawn": [{ "group": "clerk" }],
+      "next": [{ "on": "case:asked-clerk", "to": "told" }]
+    },
+    "told": { "svg": "none" }
+  }
+}
+```
+
+**Second time.** Asking again sets the case again, which is already true: nothing more
+happens. The matrix lists the question as an action of its own (`ask clerk #1`), and
+what it sets. **Built.**
 
 ## Things: what the player can carry
 
@@ -523,6 +617,20 @@ The catalog's `slots` (8 in the sandbox's) and each item's `stack`. **Built**; i
 storage between rooms is **planned** ("Item storage" in `TODO.md`).
 
 ## Words and story
+
+### Lights that blink, a lamp that swings
+
+**Technique.** A room that feels alive: a failing bulb, a lamp swaying on its cord.
+
+**Art.** Name the layer that holds the art, on any layer, no `OBJECT-` needed:
+`ANIMATE.opacity(range: -20)` blinks it to 20 points lower and back,
+`ANIMATE.opacity(range: 10, 15)` flickers it by 10 to 15 at uneven beats,
+`ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` swings it 30 degrees
+either way about the top middle of its box (360 or more spins). Each reports
+`animate:<name>` once a whole cycle has played, `<name>` being the art inside.
+
+**Design.** Nothing: effects run on their own. A step can wait on their `animate:`
+report. **Built.**
 
 ### LOOK at anything
 
@@ -592,7 +700,8 @@ Named so nobody builds art for them without knowing. Offer the nearest built pat
 
 | Pattern | Nearest built | `TODO.md` |
 | --- | --- | --- |
-| Someone who will not fight: a shopkeeper who talks, a bystander who flees | a crew with `"then": "flee"`; `look` lines | Friendly and neutral characters in a design |
+| A friendly character who follows; a bystander who runs from a fight | a friendly or neutral group (`pace`, `wander`, `stand`); a crew with `"then": "flee"` | Friendly and neutral characters who follow or flee |
+| A question shown only once a case holds; talk that changes by state | one conversation, and a question's `set` | Friendly and neutral characters who follow or flee |
 | A box for the rest: storage shared between rooms | the catalog's `slots` | Item storage |
 | A level's own items | the sandbox catalog | Each level's own item catalog |
 | A map of which doors are open | `lock:` and `unlock:` in the checklist | FILE and MAP pages on the item screen |

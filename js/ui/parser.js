@@ -10,8 +10,11 @@
 //   look, l, examine, x, check, inspect   what lies within CFG.lookRange px
 //                                         of the player's feet; with a word,
 //                                         that thing (on screen, or carried)
-//   talk, speak, ask, chat                to the nearest enemy within
-//                                         CFG.talkRange px
+//   talk, speak, ask, chat                to the nearest friendly, neutral or
+//                                         enemy character within
+//                                         CFG.talkRange px; a friendly or
+//                                         neutral one answers in a
+//                                         conversation (js/ui/talk.js)
 //   use, apply <item> [on <thing>]        the item's USE, as on the item screen
 //   take, get, grab, pick up <item>       an item in reach, without asking
 //   inventory, inv, i, items              the item screen
@@ -19,8 +22,9 @@
 //
 // Words such as "the", "a", "at", "to", "with" and "around" are dropped. What
 // a thing is called is its layer name in words ("OBJECT-parking-gate-box" is a
-// parking gate box), or what the level design's "look" says about it. LOOK
-// reports "look:<name>" ("look:ground" when nothing is near) and TALK
+// parking gate box), or what the level design's "look" says about it, by
+// layer name, or for a character by group or character name. LOOK reports
+// "look:<name>" ("look:ground" when nothing is near) and TALK
 // "talk:<group or enemy>", so a design can wait on them.
 
 const COMMAND_VERBS = {
@@ -60,6 +64,14 @@ function _commandSentence(text) {
     return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
 
+// _commandLookName - what the design's "look" says about a character by its
+// name written in another case ("bargirl" for BarGirl), or null.
+function _commandLookName(looks, name) {
+    if (!looks || !name) return null;
+    const key = Object.keys(looks).find(k => k.toLowerCase() === String(name).toLowerCase());
+    return key && typeof looks[key] === 'string' && looks[key].trim() ? looks[key].trim() : null;
+}
+
 // commandThingName - what a thing near the player (LevelMapRuntime.nearby)
 // is called: "a brass key", "a door to the import export warehouse", "the
 // way out", "a parking gate box", "a broken parking gate arm", "a crime guy".
@@ -75,6 +87,7 @@ function commandThingName(thing) {
             const img = thing.ref?.def?.img || thing.key;
             return _commandArticle(commandWords(img));
         }
+        case 'npc':   return _commandArticle(commandWords(thing.ref?.name || thing.key));
         default:      return _commandArticle(commandWords(thing.key));
     }
 }
@@ -131,7 +144,8 @@ function _commandCarried(p, words) {
 function _commandThingWords(thing) {
     const name = commandThingName(thing).replace(/^(a|an|the) /, '');
     const extra = { door: ['door', thing.type === 'exit' ? 'exit' : 'door', 'way out'],
-                    enemy: ['enemy', 'thug', 'him', 'her', 'them'], item: ['item'] }[thing.kind] || [];
+                    enemy: ['enemy', 'thug', 'him', 'her', 'them'], item: ['item'],
+                    npc: ['person', 'him', 'her', 'them', thing.ref?.type, thing.ref?.name, commandWords(thing.ref?.name)] }[thing.kind] || [];
     return [name, thing.key, commandWords(thing.key), ...extra];
 }
 
@@ -183,16 +197,25 @@ function commandRun(line, p, runtime = typeof levelRuntime !== 'undefined' ? lev
         }
         if (!best) return { text: 'You do not see that here.' };
         report('look', best.key);
-        const said = lookSaid(best.key) || (best.kind === 'door' && lookSaid(best.enterable));
+        const said = lookSaid(best.key) || (best.kind === 'door' && lookSaid(best.enterable))
+                  || (best.kind === 'npc' && (lookSaid(best.ref?.name) || _commandLookName(looks, best.ref?.name)));
         if (said) return { text: said };
+        if (best.kind === 'npc') {
+            return { text: `${_commandSentence(commandThingName(best))}. `
+                         + (best.ref?.type === 'friendly' ? 'They look friendly enough.' : 'They mind their own business.') };
+        }
         if (best.kind === 'item') return { text: itemDef(best.key)?.look || `It is ${commandThingName(best)}.` };
         if (best.kind === 'enemy') return { text: `${_commandSentence(commandThingName(best))}. They do not look friendly.` };
         return { text: `It is ${commandThingName(best)}.` };
     }
 
     if (verb === 'talk') {
-        const enemy = (runtime ? runtime.nearby(p, CFG.talkRange) : []).find(thing => thing.kind === 'enemy');
-        if (!enemy) return { text: 'There is nobody here to talk to.' };
+        const who = (runtime ? runtime.nearby(p, CFG.talkRange) : []).find(thing => thing.kind === 'enemy' || thing.kind === 'npc');
+        if (!who) return { text: 'There is nobody here to talk to.' };
+        // A friendly or neutral character answers in a conversation of its
+        // own, which reports the talk itself.
+        if (who.kind === 'npc') return { after: () => npcTalk(who.ref, p) };
+        const enemy = who;
         report('talk', enemy.key);
         const e = enemy.ref;
         if (e.fleeing || e.scattered) return { text: COMMAND_RUDE[Math.floor(Math.random() * COMMAND_RUDE.length)] };

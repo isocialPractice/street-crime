@@ -1,6 +1,6 @@
 ---
 name: level-design
-description: 'Make, change, explain or check a level in this repository (street-crime). Turns a plain description or a level brief into config/levels/<level>/level-design.json, a SANDBOX TEST entry and the layer names the art needs, using survival-horror and adventure-game techniques the engine has built: locked doors and keys, rooms that clear, ambushes, crews that run off or come back, items that decide what happens, LOOK and TALK. Proves with scripts/checkLevelDesign.js that every player action, in every state, does what was asked. Use for a level, a level design, level-design.json, a level brief, enemies spawning, places that are open or locked, keys or items in a level, or "what happens when the player ...".'
+description: 'Make, change, explain or check a level in this repository (street-crime). Turns a plain description or a level brief into config/levels/<level>/level-design.json, a SANDBOX TEST entry and the layer names the art needs, using survival-horror and adventure-game techniques the engine has built: locked doors and keys, rooms that clear, ambushes, crews that run off or come back, items that decide what happens, people who never fight and answer when talked to, LOOK and TALK. Proves with scripts/checkLevelDesign.js that every player action, in every state, does what was asked. Use for a level, a level design, level-design.json, a level brief, enemies spawning, places that are open or locked, keys or items in a level, or "what happens when the player ...".'
 ---
 
 # Level Design
@@ -24,7 +24,7 @@ any change to it goes.
 | `references/pitfalls.md` | the mistakes earlier levels made, and how the checks show them |
 | `references/vocabulary.md` | every key, value, trigger and layer prefix the engine reads (generated; nothing else exists) |
 | `config/levels/theStreets/level-brief.md` and `level-design.json` | the worked example |
-| `docs/level-design.md`, `docs/level-naming.md`, `docs/inventory.md` | the full contract, for a detail the references leave out |
+| `docs/level-design.md`, `docs/level-naming.md`, `docs/inventory.md`, `docs/npcs.md` | the full contract, for a detail the references leave out |
 
 ## Modes
 
@@ -129,6 +129,17 @@ The words of the request decide the mode. They are not options of the check scri
   `"inherit": true` (the pattern "Ambush when you take it").
 - Re-entering a state starts its spawns again; a crew still standing then is no
   longer counted by that group's `defeated:`.
+- People who never fight are spawn groups of `"type": "friendly"` or `"neutral"`
+  (under `groups` > `friendly` or `neutral`). `in` names the building they are in;
+  with no `from` they are already where the art puts them (a `field-npc(<name>)` area,
+  else `field`) when the player walks in, and they stay for the run. `then` is
+  `pace`, `wander` or `stand`. `alive`, `defeated:` and `fled:` never count them.
+- What they say is `talk`, keyed by group, character or type: a list of lines, or a
+  conversation (`greet`, 1 to 3 `ask` questions, `bye`). A question's `set` gives
+  cases values, so asking can move the level on. Talking (E: TALK beside them, or
+  TALK on the command line) reports `talk:<group>` every time.
+- Effects are layer names, not design: `ANIMATE.opacity(...)` blinks or flickers a
+  layer, `ANIMATE.rotate(...)` swings or spins one, each reporting `animate:<name>`.
 - Some reports go out once per run (`break:`, `event:`, `state:`), some each time
   they become true again (`case:`, a group's `defeated:` after it starts again), and
   doors, `take:` and the player's words every time. See `references/pitfalls.md`.
@@ -140,7 +151,8 @@ The words of the request decide the mode. They are not options of the check scri
 - The SVG says where and what, the design says when: no coordinates in the design,
   no timing in layer names.
 - Only names that exist: layer paths from step 2, enemy ids or art names from
-  `ENEMY_DEFS` (`js/entities/enemy.js`), items from the catalog, palettes from
+  `ENEMY_DEFS` (`js/entities/enemy.js`), friendly and neutral characters from
+  `config/npc-assets.json`, items from the catalog, palettes from
   `config/palettes.json`, keys and words from `references/vocabulary.md`.
 - Never edit engine code (`js/`), the schema or the vocabulary. A request that needs
   engine work gets a TODO item in `TODO.md`'s format, offered, not written.

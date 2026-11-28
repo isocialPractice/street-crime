@@ -407,6 +407,23 @@ function _sandboxReportMap(scene) {
             x: `${layer.reach.minX} to ${layer.reach.maxX}`, y: `${layer.reach.minY} to ${layer.reach.maxY}`,
         })));
     }
+    if (map.effects?.length) {
+        const round = box => `${+box.x.toFixed(1)}, ${+box.y.toFixed(1)}, ${+box.width.toFixed(1)} x ${+box.height.toFixed(1)}`;
+        console.log('[sandbox] Effects, and where they can draw (level SVG units)');
+        console.table(map.effects.map(effect => ({
+            name: effect.name, effect: effect.label,
+            args: Object.entries(effect.args).filter(([, v]) => v !== null)
+                .map(([k, v]) => `${k}: ${[].concat(v).join(', ')}`).join('; '),
+            pivot: effect.pivot ? `${+effect.pivot.x.toFixed(1)}, ${+effect.pivot.y.toFixed(1)}` : '',
+            sweep: round(effect.sweep), opacity: effect.baseOpacity,
+        })));
+    }
+    if (map.npcFields?.length) {
+        console.log('[sandbox] Character areas (field-npc)');
+        console.table(map.npcFields.map(area => ({
+            id: area.id, names: area.who.names.join(', '), types: area.who.types.join(', '),
+        })));
+    }
     map.warnings.forEach(text => console.warn('[level-map] %s', text));
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     return `${plural(map.regions.length, 'region')}, ${plural(map.warnings.length, 'warning')}`;

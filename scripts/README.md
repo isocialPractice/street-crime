@@ -12,7 +12,8 @@ recolor a glove or swap an outfit piece, those parts need names in the source
 | `runAdobeScript.pl` | Runs any `.jsx` in Illustrator from a terminal, passing arguments to it and printing what it returns. |
 | `mapLayers.jsx` | Renames layers, groups and paths from a JSON layer map. |
 | `mapSelectLayers.jsx` | Selects the items a layer map renames, in a document that is already open, without renaming anything. |
-| `renameSelectedLayers.jsx` | Renames whatever is selected in Illustrator from one naming pattern (`walk_##`, `*_ii`). Interactive: run it from **File > Scripts**. |
+| `renameSelectedLayers.jsx` | Renames whatever is selected in Illustrator from one naming pattern (`walk_##`, `*_ii`), or with a regular expression find and replace. Interactive: run it from **File > Scripts**. |
+| `renameSelectedArtboards.jsx` | Renames artboards the same two ways: the ones the selected art is on, the active one, or all of them. Interactive: run it from **File > Scripts**. |
 | `lib/layerMap.jsxinc` | Matching engine shared by both map scripts, pulled in with `//@include`. |
 | `data/layerMap.json` | The layer map both scripts read by default. |
 
@@ -181,14 +182,20 @@ base name with the `-N` suffix stripped, not on the raw id.
 
 ## renameSelectedLayers.jsx
 
-Renames every item selected in Illustrator from one naming pattern. Use it to
-rename a handful of items by hand; for the same parts across many frames, use
-`mapLayers.jsx` and a map.
+Renames every item selected in Illustrator from one naming pattern, or with a
+regular expression find and replace. Use it to rename a handful of items by
+hand; for the same parts across many frames, use `mapLayers.jsx` and a map.
+The docs site has it as a page, with a quickstart and a cheatsheet:
+[docs/scripts.md](../docs/scripts.md).
 
 Select the art to rename, then run the script from **File > Scripts > Other
-Script...**. It asks for the pattern. With nothing selected it renames the
-active layer instead, because a script can read which art is selected but not
-which rows are highlighted in the Layers panel.
+Script...**. A dialog opens in pattern mode. With nothing selected it renames
+the active layer instead, because a script can read which art is selected but
+not which rows are highlighted in the Layers panel. A preview line shows how
+many names will change and what the first one becomes, and **Rename** stays
+disabled until at least one name would change.
+
+### Pattern mode
 
 | Token | |
 |---|---|
@@ -203,12 +210,102 @@ which rows are highlighted in the Layers panel.
 | `*_ii` | Appends `_ii` to each current name |
 | `hitbox` | Every item is named `hitbox` |
 
-- Items are numbered in selection order, which Illustrator reports top to
-  bottom as the Layers panel shows them.
-- It is interactive. The pattern comes from the prompt, or from
-  `$.arguments` when another script calls it (`$.arguments = "walk_##,1";`
-  then `$.evalFile(...)`). It does not read the arguments
-  `runAdobeScript.pl` passes, so a terminal run still opens the prompt in
-  Illustrator, and the terminal waits until you answer it.
+Items are numbered in selection order, which Illustrator reports top to
+bottom as the Layers panel shows them.
+
+### Find and replace mode
+
+Tick **Find and replace (regular expression)** in the dialog, and the pattern
+field gives way to **Find** and **Replace**.
+
+| Field | |
+|---|---|
+| **Find** | A regular expression, matched against each current name. An unnamed item is matched as its type (`Path`, `Group`, ...), as `*` reads it. |
+| **Replace** | Put in place of the match. `$1`, `$2`, ... insert capture groups and `$&` the whole match. Empty deletes the match. |
+| **Every match in a name** | On by default. Off, only the first match in each name is replaced. |
+| **Ignore case** | Off by default. |
+| **Include nested layers** | On by default. Also searches everything inside the selected items. |
+
+| Find | Replace | Before | After |
+|---|---|---|---|
+| `^xyz_(abc)` | `XYZ_$1` | `xyz_abc` | `XYZ_abc` |
+| `abc_(.*)` | `XYZ_$1` | `abc_walk` | `XYZ_walk` |
+| `-` | `_` | `front-arm-glove` | `front_arm_glove` |
+| `^` | `old_` | `outline` | `old_outline` |
+
+Names that do not match are left alone. Find and Replace are used exactly as
+typed, spaces included. ExtendScript regular expressions follow ES3: no
+lookbehind and no named groups.
+
+The wildcard is `.*` (any text, or none), and `(.*)` keeps what it matched for
+`$1`. An unanchored Find matches anywhere, so `abc_(.*)` also turns
+`my_abc_walk` into `my_XYZ_walk`; `^abc_(.*)` does not. A wildcard that takes
+the whole name is replaced once, as in `sed`: `(.*)` to `old_$1` turns `walk`
+into `old_walk`, where JavaScript's own replace would give `old_walkold_`. A
+lone `*`, as in `*_ii`, is an invalid regular expression, and the preview
+suggests `.*`.
+
+### Nested layers
+
+Illustrator's selection holds only the outermost items picked: a selected
+group, not the groups and paths inside it, and never a layer row. **Include
+nested layers** renames each selected item along with everything inside it, at
+any depth. It is on by default in find and replace, where only matching names
+change, and off in pattern mode, where every part of a frame would get the same
+pattern.
+
+- With nothing selected, the scope is the active layer, its sublayers and all
+  their art. That is the way to reach sublayer names.
+- Nested items follow the item they are in, top to bottom, a layer's sublayers
+  before its art; `#` numbers them in that order.
+- An item inside another selected item is renamed once. A compound path counts
+  as one item, as in the Layers panel.
+
+### Running it
+
+- It is interactive. The rename comes from the dialog, or from `$.arguments`
+  when another script calls it, which skips the dialog:
+  `$.arguments = "walk_##,1";` for a pattern, or
+  `$.arguments = { find: "^xyz_(abc)", replace: "XYZ_$1", flags: "g" };` for a
+  find and replace (`flags` are RegExp flags, `g` by default; `nested: false`
+  keeps to the selected items), then `$.evalFile(...)`. A pattern string never
+  includes nested items. It does not read the arguments `runAdobeScript.pl`
+  passes, so a terminal run still opens the dialog in Illustrator, and the
+  terminal waits until you answer it.
 - Items that cannot be renamed are listed in an alert at the end. The rest are
-  still renamed.
+  still renamed. Through `$.arguments`, a Find that matches no name, or is not
+  a valid regular expression, shows an alert and renames nothing.
+
+## renameSelectedArtboards.jsx
+
+Renames artboards the way `renameSelectedLayers.jsx` renames layers: the same
+dialog, pattern tokens and find and replace, without the nested layers box. `*`
+is the artboard's current name. **Export for Screens** names each file after its
+artboard, so for frames drawn one per artboard this is how they get their file
+names. See [docs/scripts.md](../docs/scripts.md#renameselectedartboardsjsx).
+
+A script cannot read which artboards are selected in the Artboards panel, only
+which one is active, so the artboards renamed are:
+
+| When | Renamed |
+|---|---|
+| Art is selected | Every artboard the selected art overlaps. Art in the gap between artboards counts for none. |
+| Nothing is selected | The active artboard. |
+| **All artboards** is ticked | Every artboard. |
+
+- They are numbered in Artboards panel order, whatever order the art was
+  selected in.
+- With several artboards selected in the Artboards panel, the dialog says it
+  cannot see which.
+- Illustrator accepts the same name on several artboards, and turns an empty
+  name into its default (`Artboard 1`).
+- Art bounds are read in document coordinates and compared with the artboard
+  rectangles, whatever coordinate system scripts are set to; the setting is put
+  back afterwards.
+- From another script: `$.arguments = "walk_#,0";`,
+  `{ pattern: "walk_#,0", all: true }` or
+  `{ find: "^frame_(.*)", replace: "walk_$1", all: true }`, then
+  `$.evalFile(...)`. Through `$.arguments`, art on no artboard or a Find that
+  matches no name shows an alert and renames nothing.
+- The pattern and find and replace code is a copy of `renameSelectedLayers.jsx`'s,
+  so each script runs on its own; change both together.

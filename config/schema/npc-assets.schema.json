@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "npc-assets.schema.json",
+  "title": "Friendly and neutral characters",
+  "description": "Characters who do not fight: their art, how fast they walk, their hit box and their animations. Read by js/sprites/npcs.js, which builds them with the enemy loader. A field-npc(<name>) layer gives one an area of its own, and a level design spawns them by name.",
+  "type": "object",
+  "required": ["characters"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "description": "Path to this schema, for editor autocomplete and hover help.",
+      "type": "string"
+    },
+    "defaults": {
+      "description": "What every character has unless its own entry says otherwise.",
+      "$ref": "#/$defs/settings"
+    },
+    "characters": {
+      "description": "The characters, keyed by art name: the start of every file name, as BarGirl is of BarGirl_walk_1.svg. A level design and a field-npc layer name them in any case.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "allOf": [
+          { "$ref": "#/$defs/settings" },
+          { "required": ["type"] }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "friendly or neutral. The art is in assets/characters/<type>/.",
+          "enum": ["friendly", "neutral"]
+        },
+        "speed": {
+          "description": "Walking speed, in px a second. Enemies walk at 70 to 115.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 50
+        },
+        "size": {
+          "description": "The hit box, [w, h] in px: what depth sorting, talking and the character's area use. The drawn size comes from the art, as for enemies.",
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0 },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [50, 90]
+        },
+        "animations": {
+          "description": "idle and walk, as in config/enemy-assets.json.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "idle": { "$ref": "#/$defs/animation" },
+            "walk": { "$ref": "#/$defs/animation" }
+          }
+        }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "hold keeps the first frame, loop cycles, yoyo runs out and back (five frames play 0 1 2 3 4 3 2 1), sequence plays once and holds the last.",
+          "enum": ["hold", "loop", "yoyo", "sequence"]
+        },
+        "suffixes": {
+          "description": "The frames, each the part of a file name after <name>_: the literal file <name>_<suffix>.svg, else the numbered run <name>_<suffix>_0.svg, _1, ... for as long as they exist. \"\" is <name>.svg itself.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "optional": {
+          "description": "true when the character may have no frames for it, without a warning.",
+          "type": "boolean"
+        },
+        "fallbackState": {
+          "description": "The animation drawn when this one has no frames.",
+          "enum": ["idle", "walk"]
+        }
+      }
+    }
+  }
+}
