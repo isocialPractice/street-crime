@@ -1,7 +1,8 @@
 // js/entities/player.js — Player class
 // Extends Entity; handles input-driven movement, attack logic, hit response,
 // sprite animation, and drawing. Reads from PLAYER (js/sprites/player.js),
-// CFG (js/core/config.js), Keys/JustPressed (js/core/input.js).
+// CFG (js/core/config.js), and the actions the keys are mapped to
+// (actionHeld / actionPressed, js/core/input.js).
 
 // _playerSeqFrame - the frame a one-shot sequence is showing t seconds in.
 // Frames are spread evenly across duration and the last one is held past the
@@ -34,6 +35,53 @@ function _playerDrawSize(img) {
     return svgDrawSize(img, _playerUnitPxCache);
 }
 
+// _playerAccelTo - one axis of walking speed this frame, heading for target.
+// With CFG.playerAccel (seconds from standing to full speed) at 0 it is the
+// target at once, as it always was. Otherwise speeding up in a direction
+// climbs at full / playerAccel a second; slowing down, stopping and turning
+// round are at once, so a stop never slides into the next punch.
+function _playerAccelTo(v, target, full, dt) {
+    const accel = CFG.playerAccel;
+    if (!(accel > 0) || target === 0) return target;
+    if (v !== 0 && Math.sign(v) !== Math.sign(target)) v = 0;   // turning round starts from standing
+    if (Math.abs(v) >= Math.abs(target)) return target;
+    return Math.sign(target) * Math.min(Math.abs(target), Math.abs(v) + (full / accel) * dt);
+}
+
+// ── Stamina ──────────────────────────────────────────────────────────────────
+// The player's meter, 0 to 100 (CFG.stamina*, js/core/config.js). Attacks,
+// running and jumping spend points from what is left; a cost bigger than that
+// empties it and the action still happens. It refills in a straight line from
+// where it stopped, full CFG.staminaRefill seconds after the last spend, and
+// spending again starts that count over. Reaching 0 exhausts the player until
+// the meter is full again: the actions CFG blocks cannot start (a run is a
+// walk) and damage taken is multiplied. With CFG.staminaOn off none of it
+// applies and the meter stays full.
+
+// staminaCost - what one of the player's actions costs now: 'attack' and
+// 'jump' in points, 'run' in points a second. 0 when that action is set not to
+// cost. Each improvement step has made it smaller (staminaImprove).
+function staminaCost(player, kind) {
+    const on   = { attack: CFG.staminaAttack, run: CFG.staminaRun, jump: CFG.staminaJump }[kind];
+    const base = { attack: CFG.staminaAttackCost, run: CFG.staminaRunCost, jump: CFG.staminaJumpCost }[kind];
+    if (!CFG.staminaOn || !on || !(base > 0)) return 0;
+    return base * (player?.staminaFactor ?? 1);
+}
+
+// staminaImprove - make the player's stamina costs smaller by steps, the one
+// way in for anything that improves stamina: a GAME level-up (advanceStage,
+// game.js) calls it with reason 'level-up', and a reward can later. Each step
+// multiplies every cost by (1 minus the difficulty's staminaStep), never below
+// half the setting. Returns whether anything changed.
+function staminaImprove(player, steps = 1, reason = 'level-up') {
+    if (!player || !CFG.staminaOn || !CFG.staminaImprove || !(steps > 0)) return false;
+    const step = runDifficulty().staminaStep ?? 0.07;
+    player.staminaFactor = Math.max(0.5, player.staminaFactor * Math.pow(1 - step, steps));
+    player.staminaLevel += steps;
+    player.staminaSteps.push({ reason, steps, factor: +player.staminaFactor.toFixed(4) });
+    return true;
+}
+
 class Player extends Entity {
     constructor(x, y) {
         super(x, y, 60, 100);
@@ -53,15 +101,28 @@ class Player extends Entity {
         // being tested every frame (breakable crates) remembers the value it
         // last saw. See BreakableObj.hit().
         this.atkSeq = 0;
-        // ── Stamina (gates run-kick) ──────────────────────────────────────
-        // stamina is normalised 0..1 (1 = full, 0 = empty).
-        // stamCD counts down the post-use delay before recharging starts.
+        // ── Power charge (gates the running kick, PWR on the HUD) ──────────
+        // power is normalised 0..1 (1 = full, 0 = empty).
+        // powerCD counts down the post-use delay before recharging starts.
         // rechargeCountLevel/Game count completed refill cycles for the
         // per-level / per-game limit toggles in CFG.
-        this.stamina           = 1;
-        this.stamCD            = 0;
+        this.power             = 1;
+        this.powerCD           = 0;
         this.rechargeCountLevel = 0;
         this.rechargeCountGame  = 0;
+        // ── Stamina (the meter, STA on the HUD; see staminaCost above) ────
+        // staminaFrom is where the refill started (the meter at the last
+        // spend) and staminaT the seconds since. exhausted holds from 0 until
+        // full again. staminaFactor is what the costs are multiplied by, and
+        // staminaLevel and staminaSteps the improvements that made it.
+        this.stamina       = 100;
+        this.staminaFrom   = 100;
+        this.staminaT      = 0;
+        this.exhausted     = false;
+        this.staminaFactor = 1;
+        this.staminaLevel  = 0;
+        this.staminaSteps  = [];
+        this._staminaSpent = false;   // spent this frame: no refill this frame
         // ── Input buffers (seconds remaining) ─────────────────────────────
         // A press made while busy or on cooldown is remembered for
         // CFG.inputBufferTime and fires as soon as the player is free, so
@@ -137,6 +198,50 @@ class Player extends Entity {
     // both land for. The guard stays up throughout: no hurt state, no
     // knockback and no invulnerability, since riding a hit out behind a guard
     // is the thing being paid for.
+    // spendStamina - take points off the meter, from what is left. Reaching 0
+    // exhausts the player. The refill starts over from here.
+    spendStamina(points) {
+        if (!CFG.staminaOn || !(points > 0)) return;
+        this.stamina = Math.max(0, this.stamina - points);
+        this.staminaFrom = this.stamina;
+        this.staminaT = 0;
+        this._staminaSpent = true;
+        if (this.stamina <= 0) this.exhausted = true;
+    }
+
+    // staminaBlocks - whether exhaustion stops an action starting now:
+    // 'attack', 'run' or 'jump'.
+    staminaBlocks(kind) {
+        if (!CFG.staminaOn || !this.exhausted) return false;
+        return !!{ attack: CFG.staminaEmptyNoAttack, run: CFG.staminaEmptyNoRun, jump: CFG.staminaEmptyNoJump }[kind];
+    }
+
+    // _staminaRefill - once a frame, after everything the frame spent: a frame
+    // that spent nothing moves the meter up its line toward 100.
+    _staminaRefill(dt) {
+        if (!CFG.staminaOn) {
+            this.stamina = this.staminaFrom = 100;
+            this.exhausted = false;
+            return;
+        }
+        if (this._staminaSpent) { this._staminaSpent = false; return; }
+        if (this.stamina >= 100) { this.exhausted = false; return; }
+        this.staminaT += dt;
+        // How far along the line, with frame times that add up a hair short
+        // of the refill time (120 sixtieths of a second) counted as there.
+        const along = this.staminaT / Math.max(0.0001, CFG.staminaRefill);
+        this.stamina = along >= 1 - 1e-9 ? 100 : this.staminaFrom + (100 - this.staminaFrom) * along;
+        if (this.stamina >= 100) this.exhausted = false;
+    }
+
+    // refillStamina - full again, as at the start of a stage.
+    refillStamina() {
+        this.stamina = this.staminaFrom = 100;
+        this.staminaT = 0;
+        this.exhausted = false;
+        this._staminaSpent = false;
+    }
+
     _absorbBlockedHit(amount) {
         const scale = Math.min(10, Math.max(1, Number(CFG.blockDamageTaken) || 1)) / 10;
         const taken = CFG.blockNoDamage ? 0 : Math.round(amount * scale);
@@ -149,7 +254,16 @@ class Player extends Entity {
         _hpHUD(this);
     }
 
+    // update - one frame: everything the player does (_update), then the
+    // stamina refill, which only moves on a frame that spent nothing, so a run
+    // drains at its cost a second without refilling under it.
     update(dt, enemies, effects, pickups, breakables) {
+        this._update(dt, enemies, effects, pickups, breakables);
+        this._staminaRefill(dt);
+        _staminaHUD(this);
+    }
+
+    _update(dt, enemies, effects, pickups, breakables) {
         this.stepState(dt);
         this.applyGravity(dt);
         if (this.atkCD > 0) this.atkCD -= dt;
@@ -186,31 +300,31 @@ class Player extends Entity {
         // Capture presses into short-lived buffers every frame (including while
         // busy or knocked down) so an attack queued during an animation comes
         // out the moment the player is free again.
-        if (JustPressed['KeyJ'] || JustPressed['KeyZ']) this.bufPunch = CFG.inputBufferTime;
-        if (JustPressed['KeyK'] || JustPressed['KeyX']) this.bufKick  = CFG.inputBufferTime;
-        if (JustPressed['Space'])                       this.bufJump  = CFG.inputBufferTime;
+        if (actionPressed('punch')) this.bufPunch = CFG.inputBufferTime;
+        if (actionPressed('kick'))  this.bufKick  = CFG.inputBufferTime;
+        if (actionPressed('jump'))  this.bufJump  = CFG.inputBufferTime;
         this.bufPunch = Math.max(0, this.bufPunch - dt);
         this.bufKick  = Math.max(0, this.bufKick  - dt);
         this.bufJump  = Math.max(0, this.bufJump  - dt);
 
-        // ── Stamina recharge ─────────────────────────────────────────────────
-        // After use the stamina drops to 0 and stamCD is set to staminaDuration.
-        // Once the delay elapses, the bar refills linearly over staminaRecharge
+        // ── Power recharge ───────────────────────────────────────────────────
+        // After use the power drops to 0 and powerCD is set to powerDelay.
+        // Once the delay elapses, the bar refills linearly over powerRecharge
         // seconds. If a per-level / per-game recharge limit is active and has
         // been reached, the bar stays empty.
-        if (this.stamina < 1) {
-            if (this.stamCD > 0) {
-                this.stamCD -= dt;
-            } else if (!_staminaRechargeBlocked(this)) {
-                const rate = 1 / Math.max(0.0001, CFG.staminaRecharge);
-                this.stamina = Math.min(1, this.stamina + rate * dt);
-                if (this.stamina >= 1) {
+        if (this.power < 1) {
+            if (this.powerCD > 0) {
+                this.powerCD -= dt;
+            } else if (!_powerRechargeBlocked(this)) {
+                const rate = 1 / Math.max(0.0001, CFG.powerRecharge);
+                this.power = Math.min(1, this.power + rate * dt);
+                if (this.power >= 1) {
                     this.rechargeCountLevel++;
                     this.rechargeCountGame++;
                 }
             }
         }
-        _staminaHUD(this);
+        _powerHUD(this);
 
         // Defeat outro - the collapse and the held pose play out before the
         // life is spent. gameState stays 'playing' for its duration so this
@@ -231,10 +345,10 @@ class Player extends Entity {
         }
 
         // ── Block ─────────────────────────────────────────────────────────────
-        // Held rather than tapped, so the guard is up for exactly as long as C
-        // is down. Decided before canMove and canAct below, which read busy and
+        // Held rather than tapped, so the guard is up for exactly as long as
+        // the block key (C) is down. Decided before canMove and canAct below, which read busy and
         // therefore shut off movement and attacks on the same frame it goes up.
-        const blockHeld = CFG.blockForPlayer && Keys['KeyC'];
+        const blockHeld = CFG.blockForPlayer && actionHeld('block');
         if (this.state === 'block') {
             if (!blockHeld || !this.grounded || this.frozen) this.setState('idle');
         } else if (blockHeld && this.grounded && !this.frozen && !this.held && !this.busy) {
@@ -249,21 +363,24 @@ class Player extends Entity {
 
         // ── Movement ──────────────────────────────────────────────────────────
         if (canMove) {
-            const left  = Keys['ArrowLeft']  || Keys['KeyA'];
-            const right = Keys['ArrowRight'] || Keys['KeyD'];
-            const up    = Keys['ArrowUp']    || Keys['KeyW'];
-            const down  = Keys['ArrowDown']  || Keys['KeyS'];
+            const left  = actionHeld('left');
+            const right = actionHeld('right');
+            const up    = actionHeld('up');
+            const down  = actionHeld('down');
 
             if (this.grounded) {
-                const run = Keys['ShiftLeft'] || Keys['ShiftRight'];
+                // Exhausted, a run is a walk (CFG.staminaEmptyNoRun).
+                const run = actionHeld('run') && !this.staminaBlocks('run');
                 // Running only speeds up left and right; changing lanes stays
                 // at walk pace whether Shift is held or not.
                 const sx = CFG.playerSpeed * (run ? CFG.playerRunSpeed : 1);
-                this.vx = 0; this.vy = 0;
-                if (left)  { this.vx = -sx; this.facing = -1; }
-                if (right) { this.vx =  sx; this.facing =  1; }
-                if (up)    this.vy = -CFG.playerSpeed * 0.6;
-                if (down)  this.vy =  CFG.playerSpeed * 0.6;
+                let tx = 0, ty = 0;
+                if (left)  { tx = -sx; this.facing = -1; }
+                if (right) { tx =  sx; this.facing =  1; }
+                if (up)    ty = -CFG.playerSpeed * 0.6;
+                if (down)  ty =  CFG.playerSpeed * 0.6;
+                this.vx = _playerAccelTo(this.vx, tx, sx, dt);
+                this.vy = _playerAccelTo(this.vy, ty, CFG.playerSpeed * 0.6, dt);
 
                 // ── Run transition ────────────────────────────────────────
                 // wasRun holds last frame's run intent so we can spot the exact
@@ -279,6 +396,7 @@ class Player extends Entity {
                 const wasRun = this.isRun;          // actually running last frame
                 const nowRun = moving && run;       // actually running this frame
                 this.isRun = nowRun;
+                if (nowRun) this.spendStamina(staminaCost(this, 'run') * dt);
                 const inTransition = this.state === 'runstart' || this.state === 'runstop';
 
                 if (nowRun && !wasRun) {
@@ -371,8 +489,11 @@ class Player extends Entity {
         // before landing still jumps on the first grounded frame.
         if (this.bufJump > 0 && this.grounded && canAct) {
             this.bufJump = 0;
-            this.vz = CFG.jumpSpeed;
-            this.setState('jump');
+            if (!this.staminaBlocks('jump')) {
+                this.spendStamina(staminaCost(this, 'jump'));
+                this.vz = CFG.jumpSpeed;
+                this.setState('jump');
+            }
         }
 
         // ── Attacks ───────────────────────────────────────────────────────────
@@ -380,9 +501,14 @@ class Player extends Entity {
         // that triggered it so one press never fires two moves.
         const jPressed = this.bufPunch > 0;
         const kPressed = this.bufKick  > 0;
-        const upHeld   = Keys['ArrowUp'] || Keys['KeyW'];
+        const upHeld   = actionHeld('up');
 
-        if (canAct && this.atkCD <= 0) {
+        // Exhausted, a press does nothing (CFG.staminaEmptyNoAttack); it is
+        // dropped rather than kept to fire the moment the meter is full.
+        const atkBlocked = canAct && this.atkCD <= 0 && (jPressed || kPressed) && this.staminaBlocks('attack');
+        if (atkBlocked) { this.bufPunch = 0; this.bufKick = 0; }
+        const seqBefore = this.atkSeq;
+        if (canAct && this.atkCD <= 0 && !atkBlocked) {
             if (!this.grounded) {
                 if (jPressed || kPressed) {
                     this.bufPunch = 0; this.bufKick = 0;
@@ -395,14 +521,14 @@ class Player extends Entity {
                 this.setState('uppercut', 0.45);
                 this.atkCD = 0.55;
                 this._doAttack(enemies, effects, 'uppercut');
-            } else if (kPressed && this.isRun && this.stamina >= 1) {
+            } else if (kPressed && this.isRun && this.power >= 1) {
                 this.bufKick = 0;
                 this.setState('runningkick', 0.45);
                 this.atkCD = 0.5;
                 this._doAttack(enemies, effects, 'runningkick');
-                // Drain the bar fully and start the recharge delay.
-                this.stamina = 0;
-                this.stamCD  = CFG.staminaDuration;
+                // Drain the power charge fully and start the recharge delay.
+                this.power   = 0;
+                this.powerCD = CFG.powerDelay;
             } else if (jPressed) {
                 this.bufPunch = 0;
                 const ph = this.pPhase; this.pPhase ^= 1;
@@ -417,6 +543,9 @@ class Player extends Entity {
                 this._doAttack(enemies, effects, 'kick');
             }
         }
+        // Charged when the attack comes out, whichever it was: _doAttack
+        // counts one atkSeq a swing.
+        if (this.atkSeq !== seqBefore) this.spendStamina(staminaCost(this, 'attack'));
 
         // Break objects. This test runs on every frame of an attack, so the blow
         // is tagged with atkSeq and the crate counts one hit per swing however
@@ -594,6 +723,9 @@ class Player extends Entity {
         // A blow the guard turns aside stops here: no reaction animation, no
         // enemy-supplied one either, and none of the power-attack reactions,
         // which is the whole point of having the guard up.
+        // Exhausted, every blow lands harder, a guarded one's remainder too.
+        if (CFG.staminaOn && CFG.staminaEmptyDamage && this.exhausted)
+            amount = Math.round(amount * Math.max(1, CFG.staminaEmptyDamageX));
         if (this._isGuarding(dir)) { this._absorbBlockedHit(amount); return; }
         this.appliedAnims = applied;
         if (effect?.modes?.includes('playerTakesAdditionalDamage')) {

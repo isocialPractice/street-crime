@@ -279,7 +279,7 @@ const CommandLine = {
             return true;
         }
         if (this.mode === 'answer') {
-            const done = ['Enter', 'NumpadEnter', 'Escape', 'KeyE', 'KeyJ', 'KeyK', 'Space', 'Backspace'].includes(e.code);
+            const done = windowKey(e.code) === 'confirm' || windowKey(e.code) === 'back';
             if (done && !e.repeat) {
                 const a = this.answer;
                 if (a.shown < a.text.length && e.code !== 'Escape') {

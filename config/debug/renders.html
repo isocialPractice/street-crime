@@ -56,6 +56,20 @@
         .rv-menu-value { display: block; margin-top: 4px; font-size: 14px; }
         .rv-menu-note { margin: 0; font-size: 13px; color: var(--accent); }
         .rv-menu-hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+        /* SETTINGS > CONTROLS (js/ui/controls-menu.js). */
+        .controls-lists { display: contents; }
+        .rv-menu.keys-list { gap: 4px; width: min(460px, 100%); }
+        .rv-menu.keys-list .rv-menu-btn { padding: 4px 0; font-size: 13px; letter-spacing: 1px; }
+        .rv-menu-btn.key-row { display: grid; grid-template-columns: 1fr 96px 96px; align-items: center; padding: 3px 10px; text-align: left; }
+        .key-row .key-slot { text-align: center; padding: 1px 0; border: 1px solid transparent; }
+        .key-row .key-slot.empty { opacity: 0.5; }
+        .key-row .key-slot.on { border-color: currentColor; }
+        .key-row .key-slot.waiting { background: #000; color: var(--accent); }
+        .rv-menu.steppers-list { gap: 4px; width: min(460px, 100%); }
+        .rv-menu.steppers-list .rv-menu-btn { padding: 4px 0; font-size: 13px; letter-spacing: 1px; }
+        .rv-menu-btn.setting-row { display: grid; grid-template-columns: 1fr 150px; align-items: center; padding: 3px 10px; text-align: left; }
+        .setting-row .setting-value { text-align: center; }
+        .rv-menu-note:empty { display: none; }
     </style>
 </head>
 <body>
@@ -87,18 +101,20 @@
             <button class="rv-menu-btn" id="rv-p-exit">&#10006; EXIT</button>
         </div>
         <div class="rv-menu hidden" id="rv-pause-settings">
+            <button class="rv-menu-btn" id="rv-p-set-controls">CONTROLS &#9654;</button>
             <button class="rv-menu-btn" id="rv-p-set-difficulty">DIFFICULTY
                 <span class="rv-menu-value">&#9664; <span data-setting="difficulty">NORMAL</span> &#9654;</span></button>
             <p class="rv-menu-note">A change applies from the next run.</p>
             <button class="rv-menu-btn" id="rv-p-settings-back">&#9664; BACK</button>
         </div>
+        <div class="controls-lists" id="rv-controls-lists"></div>
         <div class="rv-menu hidden" id="rv-pause-debug">
             <button class="rv-menu-btn" id="rv-p-debug">&#9881; DEBUG MODE</button>
             <button class="rv-menu-btn" id="rv-p-debug-level">&#9635; DEBUG LEVEL</button>
             <button class="rv-menu-btn" id="rv-p-debug-render">&#9680; DEBUG RENDER</button>
             <button class="rv-menu-btn" id="rv-p-debug-back">&#9664; BACK</button>
         </div>
-        <p class="rv-menu-hint">P: RESUME &nbsp; ESC: BACK</p>
+        <p class="rv-menu-hint"><span data-key="pause">P</span>: RESUME &nbsp; ESC: BACK</p>
     </div>
 
     <!-- What the view needs of the game: sprites, the palettes, enemies and
@@ -112,6 +128,7 @@
     <script src="js/level/level-map.js"></script>
     <script src="js/sprites/ready.js"></script>
     <script src="js/core/config.js"></script>
+    <script src="js/core/input.js"></script>
     <script src="js/entities/entity.js"></script>
     <script src="js/entities/inventory.js"></script>
     <script src="js/entities/items.js"></script>
@@ -120,6 +137,7 @@
     <script src="js/level/level-design.js"></script>
     <script src="js/ui/sandbox.js"></script>
     <script src="js/ui/menu.js"></script>
+    <script src="js/ui/controls-menu.js"></script>
     <script src="js/ui/render-view.js"></script>
 </body>
 </html>

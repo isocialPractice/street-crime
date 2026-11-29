@@ -36,6 +36,7 @@ function __levelCheck(opts) {
     const scene = createSvgScene({
         path: opts.level + opts.scene, worldWidth: 800, worldHeight: 600,
         levelMap: true, levelDir: opts.level, layers: before ? levelDesignLayerMoves(before) : [],
+        enterables: opts.enterables || null,
     });
     if (before) {
         for (const { enemy, render } of levelDesignEnemyVariants(before)) enemyVariant(enemy, render);
@@ -65,24 +66,32 @@ function __levelCheck(opts) {
         out.art = __levelLayers(map, opts.names);
         out.interiors = [];
         if (opts.layers) {
-            const finder = { stage: { scene }, options: { enterables: opts.enterables || {} }, notify() {} };
-            for (const entry of map.enterables) {
-                const door = map.hotspots.find(spot => spot.enterable === entry.name && spot.type === 'building');
-                if (!door) continue;
-                const interior = LevelMapRuntime.prototype._interiorPath.call(finder,
-                    { id: door.id, key: entry.name, enterable: entry.name });
-                if (!interior) {
-                    out.interiors.push({ name: entry.name, path: null });
-                    continue;
+            // Every interior, and the interiors inside them, each after the
+            // scene it opens from: parent names that scene's interior (null
+            // for the level's own doors), depth how far in it is.
+            const options = { enterables: opts.enterables || {} };
+            const visit = (outer, parent, depth, seen) => {
+                const finder = { stage: { scene: outer }, options, notify() {} };
+                for (const entry of outer.map.enterables) {
+                    const door = outer.map.hotspots.find(spot => spot.enterable === entry.name && spot.type === 'building');
+                    if (!door) continue;
+                    const interior = LevelMapRuntime.prototype._interiorPath.call(finder,
+                        { id: door.id, key: entry.name, enterable: entry.name });
+                    if (!interior) {
+                        out.interiors.push({ name: entry.name, path: null, parent, depth });
+                        continue;
+                    }
+                    const inside = LevelMapRuntime.prototype._interiorScene.call(finder, interior, outer);
+                    out.interiors.push({
+                        name: entry.name, path: interior, parent, depth,
+                        regions: inside.map ? inside.map.regions.length : 0,
+                        warnings: inside.map ? [...inside.map.warnings] : [],
+                        art: inside.map ? __levelLayers(inside.map, false) : null,
+                    });
+                    if (inside.map && depth < 4 && !seen.has(interior)) visit(inside, entry.name, depth + 1, new Set([...seen, interior]));
                 }
-                const inside = LevelMapRuntime.prototype._interiorScene.call(null, interior, scene);
-                out.interiors.push({
-                    name: entry.name, path: interior,
-                    regions: inside.map ? inside.map.regions.length : 0,
-                    warnings: inside.map ? [...inside.map.warnings] : [],
-                    art: inside.map ? __levelLayers(inside.map, false) : null,
-                });
-            }
+            };
+            visit(scene, null, 0, new Set());
         }
     }
     out.prepared = out.prepared ? JSON.parse(JSON.stringify(out.prepared)) : null;
@@ -113,6 +122,7 @@ function __levelLayers(map, withNames) {
     return {
         doors: map.hotspots.map(spot => ({
             id: spot.id, path: pathOf(spot.id), type: spot.type, into: spot.enterable, restricted: spot.restricted,
+            animated: !!spot.animated, door: spot.door || null,
         })),
         enterables: map.enterables.map(entry => ({
             id: entry.id, name: entry.name, restricted: entry.restricted,
@@ -122,11 +132,20 @@ function __levelLayers(map, withNames) {
         breakables: map.breakables.map(piece => ({ id: piece.id, name: piece.name, path: pathOf(piece.id), object: piece.object })),
         items: map.items.map(item => ({ id: item.id, name: item.name, path: pathOf(item.id), object: item.object })),
         events: map.events.map(area => ({ id: area.id, name: area.name, path: pathOf(area.id) })),
-        animations: map.animations.map(anim => ({ id: anim.id, asset: anim.assetName, object: anim.object, frames: anim.frames.length })),
+        animations: map.animations.map(anim => ({ id: anim.id, asset: anim.assetName, object: anim.object, frames: anim.frames.length,
+                                                  mode: anim.mode || null })),
+        depths: (map.depths || []).map(piece => ({ id: piece.id, name: piece.name })),
+        triggers: (map.triggers || []).map(trigger => ({
+            id: trigger.id, name: trigger.name, who: trigger.who, outcome: trigger.outcome, type: trigger.type,
+            timeline: trigger.timeline, length: trigger.length,
+        })),
+        spawns: (map.spawns || []).map(spawn => ({ id: spawn.id, type: spawn.type, name: spawn.name, trigger: spawn.trigger, placed: !!spawn.world })),
+        modifiers: (map.modifiers || []).map(m => ({ id: m.id, name: m.name, word: m.word, owner: m.owner, target: m.target })),
         holes: map.holes.map(hole => hole.id),
         reserved: map.reserved.map(entry => ({ id: entry.id, label: entry.label })),
         effects: (map.effects || []).map(effect => ({
             id: effect.id, name: effect.name, label: effect.label, effect: effect.effect, args: effect.args,
+            timing: effect.timing || null, container: effect.container || null, inactive: !!effect.inactive,
         })),
         npcFields: (map.npcFields || []).map(area => ({ id: area.id, label: area.label, who: area.who })),
         moved: map.layers.map(layer => ({ id: layer.id, name: layer.name, paths: layer.paths })),

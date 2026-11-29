@@ -24,6 +24,7 @@ const CFG = {
     jumpSpeed:              500,
     gravity:                900,
     playerAirControl:      0.75,   // air strafe speed multiplier (fraction of playerSpeed)
+    playerAccel:              0,   // seconds from standing to full speed; 0 is at once (slowing down is always at once)
     // ── Animation speeds (frames per second) ────────────────────────────────
     playerWalkFPS:            5,
     playerRunFPS:            12,   // run cycle speed (run0-7); faster than walk so the stride reads as a sprint
@@ -148,15 +149,37 @@ const CFG = {
     hitFlashAlpha:         0.45,
     // ── Combo ─────────────────────────────────────────────────────────────────
     comboTimeout:           2.5,
-    // ── Stamina (run-kick) ────────────────────────────────────────────────────
-    // staminaDuration   = seconds after a run-kick before the bar starts refilling
-    // staminaRecharge   = seconds it takes to refill from empty to full
-    // staminaLimitMode  = 0:none (unlimited)  1:per-level  2:per-game
-    // staminaLimitCount = max number of recharges allowed when mode != 0
-    staminaDuration:         1.0,
-    staminaRecharge:         3.0,
-    staminaLimitMode:          0,
-    staminaLimitCount:         5,
+    // ── Power charge (the running kick's gauge, PWR on the HUD) ──────────────
+    // A running kick empties it; it is not the enemies' power attacks below.
+    // powerDelay      = seconds after a run-kick before the bar starts refilling
+    // powerRecharge   = seconds it takes to refill from empty to full
+    // powerLimitMode  = 0:none (unlimited)  1:per-level  2:per-game
+    // powerLimitCount = max number of recharges allowed when mode != 0
+    powerDelay:              1.0,
+    powerRecharge:           3.0,
+    powerLimitMode:            0,
+    powerLimitCount:           5,
+    // ── Stamina (the player's meter, STA on the HUD, 0 to 100) ───────────────
+    // Attacking, running and jumping spend it; it refills to 100 in a straight
+    // line, reaching it staminaRefill seconds after the last spend. Reaching 0
+    // exhausts the player until it is full again: the actions turned on below
+    // cannot start, and damage taken is multiplied by staminaEmptyDamageX. With
+    // staminaOn off none of it applies. SETTINGS > CONTROLS > STAMINA sets these
+    // for a player's GAME runs (STAMINA_SETTINGS below).
+    staminaOn:             true,
+    staminaAttack:         true,   // each attack the player starts costs staminaAttackCost
+    staminaAttackCost:       15,
+    staminaRun:            true,   // running costs staminaRunCost a second
+    staminaRunCost:          20,
+    staminaJump:           true,   // a take-off costs staminaJumpCost
+    staminaJumpCost:         25,
+    staminaRefill:            2,   // seconds from the last spend to full again
+    staminaEmptyNoAttack:  true,
+    staminaEmptyNoRun:     true,   // a run is a walk
+    staminaEmptyNoJump:    true,
+    staminaEmptyDamage:    true,
+    staminaEmptyDamageX:      3,
+    staminaImprove:        true,   // each level-up makes the costs smaller (staminaImprove, js/entities/player.js)
     // ── Enemy global multipliers ─────────────────────────────────────────────
     enemyDmgMultiplier:      1.0,
     enemySpeedMultiplier:    1.0,
@@ -221,6 +244,8 @@ const CFG = {
     // ── Friendly and neutral characters (js/entities/npc.js) ─────────────────
     npcIdleFPS:               3,   // idle frames a second
     npcWalkFPS:               7,   // walk frames a second
+    npcRunFPS:               10,   // run frames a second, for one running off (js/ui/talk.js)
+    npcShockTime:           0.8,   // seconds one stands shocked before it runs
     npcTalkReach:           100,   // px across between the player's box and theirs, to talk
     npcTalkDepth:            36,   // px of depth between their feet, to talk
     // ENTER- hotspots (doors). Reach runs this many px past a hotspot's top and
@@ -260,6 +285,29 @@ const CFG_DEFAULTS_DIR = 'config/defaults/';
 // number, boolean or string, so a shallow copy is a full one.
 const CFG_BUILTIN = Object.freeze({ ...CFG });
 
+// Keys that were renamed. The running kick's gauge was "stamina" until the
+// stamina meter came: a configuration file or a SANDBOX TEST cfg that still
+// names its keys the old way is read under the new names, with a note.
+const CFG_RENAMED = Object.freeze({
+    staminaDuration:   'powerDelay',
+    staminaRecharge:   'powerRecharge',
+    staminaLimitMode:  'powerLimitMode',
+    staminaLimitCount: 'powerLimitCount',
+});
+
+// cfgRenameOld - values with each old key moved to its new name (a new name
+// already there wins). where names the file or test, for the note.
+function cfgRenameOld(values, where) {
+    if (!values || typeof values !== 'object') return values;
+    for (const [old, now] of Object.entries(CFG_RENAMED)) {
+        if (!Object.hasOwn(values, old)) continue;
+        if (!Object.hasOwn(values, now)) values[now] = values[old];
+        delete values[old];
+        console.info('[config] %s: "%s" is "%s" now (the power charge); read as that', where, old, now);
+    }
+    return values;
+}
+
 // readCfgFile - one config file as an object, or null when it is missing or
 // is not a JSON object. Read synchronously, as the boot needs CFG complete
 // before anything runs, and with the cache told to check back, so a file
@@ -274,7 +322,7 @@ function readCfgFile(path) {
         const ok = (xhr.status >= 200 && xhr.status < 300) || (xhr.status === 0 && !!xhr.responseText);
         if (!ok || !xhr.responseText) return null;
         const parsed = JSON.parse(xhr.responseText);
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? cfgRenameOld(parsed, path) : null;
     } catch (e) {
         return null;
     }
@@ -333,22 +381,82 @@ function resetCfgToDefaults(keys = null) {
 // reproducible whatever a player has picked.
 
 // Difficulty scales what enemies bring, on top of CFG's multipliers: their
-// health when they spawn, and the damage of each hit that lands.
+// health when they spawn, and the damage of each hit that lands. staminaStep
+// is how much smaller each level-up makes the player's stamina costs
+// (staminaImprove, js/entities/player.js).
 const DIFFICULTIES = {
-    easy:   { label: 'EASY',   health: 0.75, damage: 0.6 },
-    normal: { label: 'NORMAL', health: 1,    damage: 1   },
-    hard:   { label: 'HARD',   health: 1.35, damage: 1.4 },
+    easy:   { label: 'EASY',   health: 0.75, damage: 0.6, staminaStep: 0.10 },
+    normal: { label: 'NORMAL', health: 1,    damage: 1,   staminaStep: 0.07 },
+    hard:   { label: 'HARD',   health: 1.35, damage: 1.4, staminaStep: 0.05 },
 };
 const SETTINGS_DEFAULTS = Object.freeze({ difficulty: 'normal' });
 const SETTINGS_STORAGE_KEY = 'sc-settings';
 
+// SETTINGS > CONTROLS > MOVEMENT: CFG values a player may set for their own
+// GAME runs, each within a range and on a step. One the player never set is
+// at what config/ gives (CFG_BOOT), so tuning the game still moves it.
+const MOVEMENT_SETTINGS = [
+    { key: 'playerSpeed',      label: 'WALK SPEED',   min: 120, max: 400, step: 10   },
+    { key: 'playerRunSpeed',   label: 'RUN SPEED',    min: 1,   max: 2,   step: 0.05, unit: 'x' },
+    { key: 'jumpSpeed',        label: 'JUMP HEIGHT',  min: 350, max: 700, step: 25   },
+    { key: 'playerAirControl', label: 'AIR CONTROL',  min: 0,   max: 1,   step: 0.05 },
+    { key: 'playerAccel',      label: 'ACCELERATION', min: 0,   max: 0.5, step: 0.05, unit: 's' },
+];
+
+// SETTINGS > CONTROLS > STAMINA: the stamina meter's CFG values, for the
+// player's GAME runs as MOVEMENT's are. A toggle is ON or OFF.
+const STAMINA_SETTINGS = [
+    { key: 'staminaOn',            label: 'STAMINA',            toggle: true },
+    { key: 'staminaAttack',        label: 'ATTACKS COST',       toggle: true },
+    { key: 'staminaAttackCost',    label: 'ATTACK COST',        min: 0,   max: 100, step: 5 },
+    { key: 'staminaRun',           label: 'RUNNING COSTS',      toggle: true },
+    { key: 'staminaRunCost',       label: 'RUN COST A SECOND',  min: 0,   max: 100, step: 5 },
+    { key: 'staminaJump',          label: 'JUMPS COST',         toggle: true },
+    { key: 'staminaJumpCost',      label: 'JUMP COST',          min: 0,   max: 100, step: 5 },
+    { key: 'staminaRefill',        label: 'REFILL TIME',        min: 0.5, max: 10,  step: 0.5, unit: 's' },
+    { key: 'staminaEmptyNoAttack', label: 'EMPTY: NO ATTACKS',  toggle: true },
+    { key: 'staminaEmptyNoRun',    label: 'EMPTY: NO RUNNING',  toggle: true },
+    { key: 'staminaEmptyNoJump',   label: 'EMPTY: NO JUMPS',    toggle: true },
+    { key: 'staminaEmptyDamage',   label: 'EMPTY: MORE DAMAGE', toggle: true },
+    { key: 'staminaEmptyDamageX',  label: 'DAMAGE TIMES',       min: 1,   max: 10,  step: 0.5, unit: 'x' },
+    { key: 'staminaImprove',       label: 'BETTER EACH LEVEL',  toggle: true },
+];
+
+// settingStep - a number put on its setting's step and within its range.
+function settingStep(def, value) {
+    const decimals = (String(def.step).split('.')[1] || '').length;
+    const stepped = Math.round((value - def.min) / def.step) * def.step + def.min;
+    return +Math.min(def.max, Math.max(def.min, stepped)).toFixed(decimals);
+}
+
+// checkSettings - the saved values a table allows: a toggle true or false,
+// anything else a finite number, put on its step and within its range.
+// Anything else is dropped, leaving that setting at its default.
+function checkSettings(table, saved) {
+    const out = {};
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+    for (const def of table) {
+        const v = saved[def.key];
+        if (def.toggle) { if (typeof v === 'boolean') out[def.key] = v; }
+        else if (typeof v === 'number' && Number.isFinite(v)) out[def.key] = settingStep(def, v);
+    }
+    return out;
+}
+
 // readSettings - the saved settings, each checked: one missing, unknown or
-// unreadable is at its default.
+// unreadable is at its default. The key mapping is checked by
+// js/core/input.js, which knows the actions.
 function readSettings() {
-    const settings = { ...SETTINGS_DEFAULTS };
+    const settings = { ...SETTINGS_DEFAULTS, controls: { keys: null, movement: {}, stamina: {} } };
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || 'null'); } catch (e) { saved = null; }
     if (saved && Object.hasOwn(DIFFICULTIES, saved.difficulty)) settings.difficulty = saved.difficulty;
+    const controls = saved?.controls;
+    if (controls && typeof controls === 'object' && !Array.isArray(controls)) {
+        settings.controls.keys = controls.keys ?? null;
+        settings.controls.movement = checkSettings(MOVEMENT_SETTINGS, controls.movement);
+        settings.controls.stamina  = checkSettings(STAMINA_SETTINGS, controls.stamina);
+    }
     return settings;
 }
 
@@ -359,12 +467,23 @@ function saveSettings() {
 }
 
 const SETTINGS = readSettings();       // the player's choices, changed on the SETTINGS list
-let runSettings = { ...SETTINGS_DEFAULTS };   // what the run in progress plays at
+let runSettings = { ...SETTINGS_DEFAULTS, movement: {}, stamina: {} };   // what the run in progress plays at
 
 // startRunSettings - fix what a run plays at, as it starts: the player's
-// settings, or the defaults.
+// settings, or the defaults. The player's movement and stamina settings are
+// laid over CFG for the run; leaving it puts CFG back (endRun, game.js). The
+// key mapping is not a run setting: it applies at once, in every mode
+// (js/core/input.js).
 function startRunSettings(useSettings) {
-    runSettings = useSettings ? { ...SETTINGS } : { ...SETTINGS_DEFAULTS };
+    runSettings = useSettings
+        ? { difficulty: SETTINGS.difficulty, movement: { ...SETTINGS.controls.movement }, stamina: { ...SETTINGS.controls.stamina } }
+        : { ...SETTINGS_DEFAULTS, movement: {}, stamina: {} };
+    // A new GAME after GAME OVER starts without leaving the run, so these
+    // keys go back to config's values first: one the player has put back to
+    // its default since does not keep the last game's value.
+    const boot = typeof CFG_BOOT !== 'undefined' ? CFG_BOOT : null;
+    if (useSettings && boot) for (const def of [...MOVEMENT_SETTINGS, ...STAMINA_SETTINGS]) CFG[def.key] = boot[def.key];
+    Object.assign(CFG, runSettings.movement, runSettings.stamina);
 }
 
 function runDifficulty() {

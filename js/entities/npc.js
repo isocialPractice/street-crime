@@ -4,10 +4,13 @@
 // regulars. Its art and settings come from config/npc-assets.json
 // (js/sprites/npcs.js, NPC_DEFS); what it does is a level design's.
 //
-// It has two poses, idle and walk, picked the way an enemy's are (walking while
-// it moves, idle once it has been still for a moment), and walks steps the way
-// an enemy walks out of a door: the same queueScript, with walk, wait, face and
-// call steps. Those are the enemy's own methods, not copies.
+// Its poses are idle and walk, picked the way an enemy's are (walking while it
+// moves, idle once it has been still for a moment), run, while it runs off at
+// its runSpeed (a conversation's pass or fail, js/ui/talk.js), and shocked,
+// held a moment when it is startled. One without run frames walks; one without
+// shocked frames idles. It walks steps the way an enemy walks out of a door:
+// the same queueScript, with walk, wait, face and call steps. Those are the
+// enemy's own methods, not copies.
 //
 // It stays in its own area: the first field-npc layer that names it, else the
 // first that names its type, else #field (npcArea). It is held there by the
@@ -66,6 +69,11 @@ class Npc extends Entity {
         this.name   = def.img;
         this.type   = def.type;
         this.speed  = def.spd;
+        this.runSpeed = def.runSpd || def.spd * 2.5;
+        // running: steps are run, not walked, and drawn so. shocked: startled,
+        // drawn in that pose until it runs.
+        this.running = false;
+        this.shocked = false;
         this.group  = group;
         this.stage  = stage;
         this.area   = npcArea(stage?.scene, def.img, def.type);
@@ -143,8 +151,20 @@ class Npc extends Entity {
 
     getImg() {
         const idle = _enemyPickFrame(this.name, 'idle', this.animT, { fps: CFG.npcIdleFPS });
-        if (this.state === 'walk') return _enemyPickFrame(this.name, 'walk', this.animT, { fps: CFG.npcWalkFPS }) || idle;
+        const frames = state => (ENEMY_CHARS[this.name]?.animations?.[state]?.frames || []).length > 0;
+        if (this.shocked && frames('shocked')) return _enemyPickFrame(this.name, 'shocked', this.animT, { fps: CFG.npcIdleFPS }) || idle;
+        if (this.state === 'walk') {
+            const walk = _enemyPickFrame(this.name, 'walk', this.animT, { fps: CFG.npcWalkFPS }) || idle;
+            if (this.running && frames('run')) return _enemyPickFrame(this.name, 'run', this.animT, { fps: CFG.npcRunFPS }) || walk;
+            return walk;
+        }
         return idle;
+    }
+
+    // pose - what it is drawn as: idle, walk, run or shocked.
+    get pose() {
+        if (this.shocked) return 'shocked';
+        return this.state === 'walk' ? (this.running ? 'run' : 'walk') : 'idle';
     }
 
     // draw - as an enemy standing is drawn: its shadow, then the frame at its
@@ -190,8 +210,8 @@ class Npc extends Entity {
 
     // debugLabel - "BadBartender pace: walking".
     debugLabel() {
-        const what = this.behavior ? `${this.behavior.name}: ${this.doing || (this.state === 'walk' ? 'walking' : 'idle')}`
-                                   : (this.state === 'walk' ? 'walking' : 'idle');
+        const moving = this.pose === 'run' ? 'running' : this.pose === 'shocked' ? 'shocked' : this.state === 'walk' ? 'walking' : 'idle';
+        const what = this.behavior ? `${this.behavior.name}: ${this.doing || moving}` : moving;
         return `${this.name} ${what}`;
     }
 
@@ -609,6 +629,34 @@ function npcEndMeet(npc) {
         if (one.doing.startsWith('chatting') || one.doing.startsWith('waiting for') || one.doing.startsWith('going over')) one.doing = '';
     }
     if (meet.phase === 'approach') meet.a.stopScript();
+}
+
+// npcFrontSpot - where a character alone in its field-npc area stands
+// ("stand"): at the front of the area, the edge nearest #field, in its
+// middle, as feet. Behind a desk, near enough to talk to across it
+// (CFG.npcTalkDepth). Null without an area.
+function npcFrontSpot(npc) {
+    if (!npc.area) return null;
+    const area = stageFieldBounds(npc.areaStage);
+    const field = stageFieldBounds(npc.stage);
+    if (!area || !field) return null;
+    const ax = (area.minX + area.maxX) * 0.5, ay = (area.minY + area.maxY) * 0.5;
+    const pad = CFG.fieldBorderPadding + 2;
+    const half = npc.w * 0.5 + pad;
+    const spots = {
+        bottom: { out: { x: ax, y: area.maxY + 2 }, feet: { x: ax, y: area.maxY - pad } },
+        top:    { out: { x: ax, y: area.minY - 2 }, feet: { x: ax, y: area.minY + pad } },
+        right:  { out: { x: area.maxX + 2, y: ay }, feet: { x: area.maxX - half, y: ay } },
+        left:   { out: { x: area.minX - 2, y: ay }, feet: { x: area.minX + half, y: ay } },
+    };
+    // The edge with #field just beyond it, bottom first; else the side
+    // facing #field's middle.
+    const polygon = stageFieldPolygon(npc.stage);
+    const beyond = polygon && Object.values(spots).find(spot => _pointInPolygon(spot.out.x, spot.out.y, polygon));
+    if (beyond) return beyond.feet;
+    const fx = (field.minX + field.maxX) * 0.5, fy = (field.minY + field.maxY) * 0.5;
+    if (Math.abs(fy - ay) >= Math.abs(fx - ax)) return fy > ay ? spots.bottom.feet : spots.top.feet;
+    return fx > ax ? spots.right.feet : spots.left.feet;
 }
 
 // npcBehavior - a "then" word as what one character does: pace, wander or

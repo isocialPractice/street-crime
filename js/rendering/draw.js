@@ -11,6 +11,18 @@ function draw() {
     ctx.clearRect(-10, -10, W + 20, H + 20);
 
     const stageData = (typeof getCurrentStageData === 'function') ? getCurrentStageData() : null;
+    // An animated door's ANIMATE.zoom scales everything the scene draws about
+    // a point on screen; the prompt, the fade, a cut-scene's bars and the
+    // HUD are drawn after, at the normal view.
+    const zoom = (typeof levelRuntime !== 'undefined' && levelRuntime) ? levelRuntime.viewZoom() : null;
+    const applyZoom = () => {
+        if (!zoom) return;
+        ctx.translate(zoom.x, zoom.y);
+        ctx.scale(zoom.factor, zoom.factor);
+        ctx.translate(-zoom.x, -zoom.y);
+    };
+    ctx.save();
+    applyZoom();
     drawStageBackground(stageData);
     drawLevelLayers(stageData);
     drawLevelAnimations(stageData);
@@ -41,12 +53,14 @@ function draw() {
     // Near-field weather (rain, splashes, lightning, heat haze) falls in front
     // of everything the depth sort just drew, but stays under the HUD overlays.
     drawWeatherFront();
+    ctx.restore();
 
-    // A level map's door prompt, and the fade through a door: over the scene,
-    // under the stage overlays and the debug layer.
+    // A level map's door prompt, the fade through a door and a cut-scene's
+    // bars: over the scene, under the stage overlays and the debug layer.
     if (levelRuntime) {
         levelRuntime.drawPrompt(player);
         levelRuntime.drawFade();
+        levelRuntime.drawBars();
     }
 
     // Stage intro overlay
@@ -60,8 +74,9 @@ function draw() {
         ctx.fillText(levelMgr.data.name, W / 2, H / 2 - 20);
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
         ctx.font = '18px "Courier New"';
-        ctx.fillText('J/Z : PUNCH     K/X : KICK     SPACE : JUMP', W / 2, H / 2 + 25);
-        ctx.fillText('SHIFT : RUN     ↑ + PUNCH : UPPERCUT     RUN + KICK : RUNNING KICK', W / 2, H / 2 + 50);
+        // The keys in use (SETTINGS > CONTROLS > KEYS).
+        ctx.fillText(`${keysLabel('punch')} : PUNCH     ${keysLabel('kick')} : KICK     ${keysLabel('jump')} : JUMP`, W / 2, H / 2 + 25);
+        ctx.fillText(`${keysLabel('run')} : RUN     ${keyLabel('up')} + PUNCH : UPPERCUT     RUN + KICK : RUNNING KICK`, W / 2, H / 2 + 50);
     }
 
     // Stage-clear flash
@@ -73,7 +88,13 @@ function draw() {
         }
     }
 
-    if (debugMode) drawDebug();
+    // The debug outlines are drawn on the scene, so they zoom with it.
+    if (debugMode) {
+        ctx.save();
+        applyZoom();
+        drawDebug();
+        ctx.restore();
+    }
 
     ctx.restore();
 }
@@ -377,6 +398,23 @@ function drawLevelMapDebug(stageData) {
         }
     }
 
+    // Triggers, in orange, labelled with whom and what they wait on: dashed
+    // until they fire.
+    for (const trigger of map.triggers || []) {
+        const { x, y, w, h } = trigger.world;
+        const sx = x - cam.x;
+        if (sx > W || sx + w < 0) continue;
+        const fired = typeof levelRuntime !== 'undefined' && levelRuntime?.sceneStates.get(scene)?.triggers.has(trigger.id);
+        ctx.strokeStyle = LEVEL_MAP_DEBUG_TRIGGER;
+        ctx.lineWidth = 2;
+        ctx.setLineDash(fired ? [] : [6, 4]);
+        ctx.strokeRect(sx + 1, y + 1, w - 2, h - 2);
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+        ctx.fillStyle = LEVEL_MAP_DEBUG_TRIGGER;
+        ctx.fillText(`trigger ${trigger.who} ${trigger.outcome}${fired ? ' (fired)' : ''}`, sx + 4, y + 22);
+    }
+
     // The areas a level design's moving layers and the map's effects are
     // redrawn in, labelled with what moves, along the bottom edge so they clear
     // the door's own label.
@@ -395,3 +433,4 @@ function drawLevelMapDebug(stageData) {
 }
 
 const LEVEL_MAP_DEBUG_LAYERS = 'rgba(120,255,255,0.9)';
+const LEVEL_MAP_DEBUG_TRIGGER = 'rgba(255,150,30,0.95)';

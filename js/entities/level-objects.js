@@ -4,17 +4,20 @@
 // what it is. The classes here are what the game draws and plays with.
 
 // ── Animated level art (ANIMATE-<asset-name>) ────────────────────────────────
-const LEVEL_ANIM_MODES = ['hold', 'loop', 'yoyo'];
+const LEVEL_ANIM_MODES = ['hold', 'loop', 'yoyo', 'sequence'];
 
 // levelAnimFrameIndex - the frame a piece of level art shows at time t, in
 // seconds. The modes mean what they mean for enemies (the "Animation modes"
 // notes in js/sprites/enemies.js, and Enemy._enemyPickFrame): hold keeps the
 // first frame, loop cycles, and yoyo runs out and back without repeating either
-// end, so three frames play 0 1 2 1 and then 0 again. It is a separate helper
-// because the enemy picker reads enemy state that level art does not have.
+// end, so three frames play 0 1 2 1 and then 0 again. sequence plays once and
+// holds the last frame, so t is counted from when it started. It is a
+// separate helper because the enemy picker reads enemy state that level art
+// does not have.
 function levelAnimFrameIndex(count, mode, t, fps) {
     if (count <= 1 || !(fps > 0) || mode === 'hold') return 0;
-    const step = Math.floor(t * fps);
+    const step = Math.floor(Math.max(0, t) * fps);
+    if (mode === 'sequence') return Math.min(count - 1, step);
     if (mode === 'yoyo') {
         const span = (count - 1) * 2;
         const i = step % span;
@@ -27,21 +30,23 @@ function levelAnimFrameIndex(count, mode, t, fps) {
 // cycles (one frame, or held).
 function levelAnimCycleSteps(count, mode) {
     if (count <= 1 || mode === 'hold') return 0;
+    if (mode === 'sequence') return count;
     return mode === 'yoyo' ? (count - 1) * 2 : count;
 }
 
 const _levelAnimModeWarned = new Set();
 
-// levelAnimSettings - how one piece plays in a stage, as { mode, fps }. The
-// stage's levelMap.animate config is read most specific first: the piece's own
-// name, the name its frames were found under, then "default", then CFG. An
-// unknown mode falls back to the CFG one with a warning, rather than freezing
-// the piece on its first frame the way an unknown enemy mode holds.
+// levelAnimSettings - how one piece plays in a stage, as { mode, fps }. A
+// mode() beside it in the art wins. Then the stage's levelMap.animate config
+// is read most specific first: the piece's own name, the name its frames were
+// found under, then "default", then CFG. An unknown mode falls back to the CFG
+// one with a warning, rather than freezing the piece on its first frame the
+// way an unknown enemy mode holds.
 function levelAnimSettings(stageData, anim) {
     const config = stageData?.levelMap?.animate || {};
     const settings = { ...config.default, ...config[anim.frameName], ...config[anim.assetName] };
 
-    let mode = typeof settings.mode === 'string' ? settings.mode : CFG.levelAnimateMode;
+    let mode = anim.mode || (typeof settings.mode === 'string' ? settings.mode : CFG.levelAnimateMode);
     if (!LEVEL_ANIM_MODES.includes(mode)) {
         if (!_levelAnimModeWarned.has(mode)) {
             _levelAnimModeWarned.add(mode);
@@ -63,6 +68,13 @@ class LevelAnimation {
         this.assetName = entry.assetName;
         this.frameName = entry.frameName;
         this.rect      = entry.drawWorld;
+        this.mode      = entry.mode || null;   // a mode() beside it in the art
+        // The animated door or trigger it waits in, if any: not drawn until
+        // that plays it (js/level/level-runtime.js, containerTime).
+        this.container = entry.container || null;
+        // Wall-clock seconds it started at, for a sequence, which plays once:
+        // when its scene is entered (js/level/level-runtime.js).
+        this.startT    = 0;
         // The map read every frame file while finding them, so this is a cache
         // hit rather than another request. Each frame is drawn through the
         // viewBox the map measured, which may be wider than the file's own.
@@ -76,11 +88,19 @@ class LevelAnimation {
         return steps > 0 && fps > 0 ? steps / fps : 0;
     }
 
+    // Under prefers-reduced-motion nothing flashes: a loop or a yoyo holds
+    // the middle of its run (an alarm's faint frame, between its brightest
+    // and its off), a sequence its end.
     draw(t, settings, offsetX) {
         const { x, y, w, h } = this.rect;
         const sx = x - offsetX;
         if (sx > W || sx + w < 0) return;
-        const img = this.frames[levelAnimFrameIndex(this.frames.length, settings.mode, t, settings.fps)];
+        const at = settings.mode === 'sequence' ? t - this.startT : t;
+        const count = this.frames.length;
+        const still = levelEffectReducedMotion() && count > 1 && settings.mode !== 'hold';
+        const index = !still ? levelAnimFrameIndex(count, settings.mode, at, settings.fps)
+                    : settings.mode === 'sequence' ? count - 1 : Math.floor((count - 1) / 2);
+        const img = this.frames[index];
         if (img && img.naturalWidth) ctx.drawImage(img, sx, y, w, h);
     }
 }
@@ -181,6 +201,7 @@ function levelMapItems(scene, notify = null) {
             item: item || entry.name, id: entry.id, box: entry.world,
             x: entry.world.x + entry.world.w * 0.5, y: entry.world.y + entry.world.h,
             sprite: sprites[entry.id] || null, spriteWorld: entry.spriteWorld,
+            waiting: entry.container?.kind === 'trigger',
         });
     });
 }
@@ -373,11 +394,50 @@ function levelEffectAngle(effect, t, cycle) {
     return way * degrees * (1 - Math.cos(phase * Math.PI * 2)) / 2;
 }
 
+// ── Scale and zoom (ANIMATE.scale(...), ANIMATE.zoom(...)) ───────────────────
+// Both play once from when they start: inside an animated door when the door
+// is used, inside a trigger when it fires, anywhere else when the scene is
+// entered (js/level/level-runtime.js, effectTime). t is seconds since then.
+
+// levelEffectProgress - how far a scale or a zoom has got at t, 0 (as drawn)
+// to 1 (its end), eased: sequence (the default) plays once and holds the end,
+// loop starts over, yoyo goes back and forth, hold never moves. A zoom with no
+// ease of its own eases in and out, as a camera does.
+function levelEffectProgress(effect, t) {
+    const duration = effect.timing?.duration;
+    if (!(duration > 0) || effect.inactive || !(t > 0)) return 0;
+    const p = t / duration;
+    const mode = effect.timing?.mode || 'sequence';
+    let q;
+    if (mode === 'hold') q = 0;
+    else if (mode === 'loop') q = p % 1;
+    else if (mode === 'yoyo') { const r = p % 2; q = r <= 1 ? r : 2 - r; }
+    else q = Math.min(1, p);
+    return levelLayerEase(effect.args.ease || (effect.effect === 'zoom' ? 'ease-in-out' : 'linear'), q);
+}
+
+// levelEffectScales - a scale's size across and down, as multiples of the
+// drawn size, at progress k: one way for 1d, both for 2d.
+function levelEffectScales(effect, k) {
+    const f = 1 + ((effect.args.factor ?? 1) - 1) * k;
+    if (effect.args.type === '1d') return effect.args.orientation === 'y' ? { fx: 1, fy: f } : { fx: f, fy: 1 };
+    return { fx: f, fy: f };
+}
+
+// levelEffectZoom - how much bigger a zoom shows things at progress k.
+function levelEffectZoom(effect, k) {
+    return 1 + ((effect.args.factor ?? 1) - 1) * k;
+}
+
 // levelEffectCycleSeconds - how long one full cycle of an effect takes: two
 // beats of a blink, a flicker's whole run, one swing or turn. 0 for a
 // rotation of 0 degrees, which never moves.
 function levelEffectCycleSeconds(effect, settings) {
     if (effect.effect === 'rotate') return effect.args.degrees ? settings.duration : 0;
+    // A scale gets there once, its delay and duration after it starts; a
+    // zoom draws nothing and reports nothing.
+    if (effect.effect === 'scale') return effect.inactive ? 0 : (effect.timing?.delay || 0) + (effect.timing?.duration || 0);
+    if (effect.effect !== 'opacity') return 0;
     return levelEffectBeats(effect, settings.fps).total / settings.fps;
 }
 
@@ -404,8 +464,10 @@ class LevelLayerSlab {
     // draw - over the background, in paint order. offsets maps a layer id to
     // { x, y }, how far it is from where the art draws it, in world px. A layer
     // never leaves the rect, since the rect was sized to the furthest it goes.
-    // clock is { t, still, settings(effect) }: the wall-clock time, whether
-    // effects hold at rest, and how each one plays.
+    // clock is { t, still, settings(effect), timeOf(effect) }: the wall-clock
+    // time, whether effects hold at rest, how each one plays, and the seconds
+    // each has been playing, null for one waiting at rest (one in an animated
+    // door that has not been used, or in a trigger that has not fired).
     draw(offsets, offsetX, clock = null) {
         const { x, y, w, h } = this.rect;
         const sx = x - offsetX;
@@ -433,13 +495,30 @@ class LevelLayerSlab {
     _drawEffect(effect, img, sx, offsetX, clock) {
         if (!img || !img.naturalWidth) return;
         const { y, w, h } = this.rect;
-        const still = !clock || clock.still;
+        const time = clock ? (clock.timeOf ? clock.timeOf(effect) : clock.t) : null;
+        const still = !clock || clock.still || time === null;
         const settings = clock ? clock.settings(effect) : null;
         ctx.save();
         if (effect.effect === 'opacity') {
-            ctx.globalAlpha *= still ? (effect.baseOpacity ?? 1) : levelEffectOpacity(effect, clock.t, settings.fps);
-        } else {
-            const angle = still ? 0 : levelEffectAngle(effect, clock.t, settings.duration);
+            ctx.globalAlpha *= still ? (effect.baseOpacity ?? 1) : levelEffectOpacity(effect, time, settings.fps);
+        } else if (effect.effect === 'scale') {
+            // Resized about its pivot, in world px: a scale only stretches
+            // along the axes, so the art's own units need no care. Under
+            // reduced motion one that has started shows its end at once.
+            const k = time === null ? 0 : clock.still ? 1 : levelEffectProgress(effect, time);
+            const { fx, fy } = levelEffectScales(effect, k);
+            if (fx !== 1 || fy !== 1) {
+                const px = effect.pivotWorld.x - offsetX;
+                const py = effect.pivotWorld.y;
+                ctx.beginPath();
+                ctx.rect(sx, y, w, h);
+                ctx.clip();
+                ctx.translate(px, py);
+                ctx.scale(fx, fy);
+                ctx.translate(-px, -py);
+            }
+        } else if (effect.effect === 'rotate') {
+            const angle = still ? 0 : levelEffectAngle(effect, time, settings.duration);
             if (angle) {
                 const { x: kx, y: ky } = this.scale;
                 const px = effect.pivotWorld.x - offsetX;

@@ -103,6 +103,8 @@
   - Stage progression
   - Config system to map weapon use
 - [ ] Use side-scrolling image as level background art
+- [x] Configurable controls: SETTINGS > CONTROLS on the title screen and the pause menu, with KEYS (every action rebound, keys moved over, the fixed keys refused), MOVEMENT (walk speed, acceleration) and STAMINA, saved in the browser ([docs/controls.md](docs/controls.md))
+- [x] A player stamina meter (STA on the HUD): attacks, running and jumps cost it, it refills 2 s after the last spend, and empty means no attacks, a walk and three times the damage until it is full; costs shrink with each level by difficulty. The running kick's gauge is now the power charge (PWR), its old config names still read
 - [x] Add configuration system to map where enemies spawn for each level
   - Spawn groups in `config/levels/<level>/level-design.json`, coming out of a
     layer named by path ([docs/level-design.md](docs/level-design.md#spawn-groups))
@@ -144,6 +146,15 @@
 - [x] `field-npc(...)` areas only the characters they name stand in
 - [x] Friendly and neutral characters (`config/npc-assets.json`, `js/entities/npc.js`): the Bad Bar's bartender paces behind the counter and comes over to talk, its two regulars wander and chat; E: TALK and a conversation from the design's `talk` ([docs/npcs.md](docs/npcs.md))
 - [x] Sandbox step 12 (`design-12-bar`), and the Bad Bar's people in the real `theStreets` design
+- [x] Modifier layers (`require()`, `type()`, `delay()`, `duration()`, `mode()`), `ENTERABLE(animate)-` and `RESTRICTED(animate)-` doors that play their timeline as a cut-scene or in the level, `ANIMATE.scale` and `ANIMATE.zoom`, and Illustrator's `_x2C_` codes read ([docs/level-naming.md](docs/level-naming.md#modifier-layers))
+- [x] Triggers: an `OBJECT-` holding `triggered(<who>, pass|fail)` waits, its contents unseen, until that outcome; `pass:`, `fail:` and `trigger:` reports; `spawn()` layers; endless sets (`count` ranges, `repeat`) ([docs/level-design.md](docs/level-design.md#endless-sets))
+- [x] Interiors inside interiors, from an interior's own `enterables/` and `objects/` folders; a `field-npc` area may overlap `#field`; `DEPTH-` art the characters sort against
+- [x] The SecretiveSecretary: `run` and `shocked` poses, `stand` at the front of her area, and a conversation asked in order that fetches the key or sends her running for the alarm ([docs/npcs.md](docs/npcs.md#questions-in-order))
+- [x] Sandbox step 13 (`design-13-office`), and the front office in the real `theStreets` design: the secretary, the alarm, endless sets, the double doors' cut-scene onto the warehouse floor, and the key on the floor after a fail
+- [ ] Sandbox steps 1 to 12 on the redrawn front office
+  - Steps 2 to 12 each show 2 more design warnings, since the office's and the floor's `spawn(enemy, infiniteSet)` name a group their designs do not have; steps 10 and 11 expected the key on the old office's second screen, which the front office does not have
+  - Decide: run them on a copy of the office as it was (each test's `enterables`, as step 13 did until the art landed), or keep them on the new art, with the key moved for steps 10 and 11
+- [ ] Debug outlines of their own for `ANIMATE.scale`, `ANIMATE.zoom` and modifier layers (Show Hitboxes draws them grey, as planned layers: `js/rendering/draw.js` has no style for them)
 - [ ] `ENTER-vehicle` handler: a different movement mode while driving (recognised and stubbed today)
 - [ ] Load a level from its folder through `config/levels.json` (still reports "not built yet"), using the level map and its `level-design.json` through `LevelDirector`, the way the sandbox's `level-design` test does; hand `store`d health on to the next level
 - [ ] Draw tall breakables in correct depth order (the gate arm sorts by its bottom edge)
@@ -154,8 +165,10 @@
   - The interior is drawn (one screen, with its effects and the bartender's `field-npc`); it has no `ENTER-exit` yet, so its way out is the left edge
 - [ ] Art: if the gate should seal the lot until it breaks, extend the arm or add `negative-space` (there is room past it above and below)
 - [ ] Art (optional): `parking-gate-arm_damaged.svg` and `parking-gate-arm_broken.svg` in `theStreets/objects/`
-- [ ] Art: replace the placeholder `enterables/import-export-warehouse.svg` (a copy of the bar's placeholder) with the warehouse interior, with an `ENTER-exit` at its door
-  - It now holds `OBJECT-key-crate` with an empty `INVENTORY-key` rect on its second screen, where the key lies; keep a layer by that name where the key should be
+- [ ] Art: an `ENTER-exit` at the front office's street door (`enterables/import-export-warehouse.svg`)
+  - The front office is drawn (two screens, the secretary's desk, the private door and the double doors onto the floor); it has no `ENTER-exit` yet, so its way out is the left edge
+- [ ] Art: redraw the warehouse floor, `enterables/enterables/warehouse.svg` (the old two-screen placeholder), keeping its `spawn(enemy, infiniteSet)` and `OBJECT-trigger-key` layers
+- [ ] Art: a crate for the key on the warehouse floor: `OBJECT-trigger-key` holds only the empty `INVENTORY-key` rect, so the key appears on bare floor
 - [ ] Enemies coming in from the view's edges walk straight through `negative-space` (the parked car) on the way; only where they stop is kept off holes
   - Route the walk in around holes, as rushing enemies already do
 - [ ] Art: the parked red car's `negative-space` (world x 690 to 967) sits in front of the warehouse door (x 633 to 805)
@@ -265,8 +278,10 @@ in `scripts/`:
 - [ ] Create a difficulty selection system (Easy / Normal / Hard) that scales enemy HP, damage, and spawn counts
 - [ ] Build a proper title screen with animated background, menu navigation, and start prompt
 - [ ] Add a cutscene or story dialog system between stages to give narrative context
+  - Cut-scenes exist for an animated door's or a trigger's timeline (bars, the HUD hidden, the fight held, Esc to skip); story scenes of their own, not tied to a door or a trigger, are not built
 - [ ] Implement a global leaderboard using a lightweight backend or GitHub Gist for score persistence
 - [ ] Add gamepad support via the Gamepad API with configurable button mappings
+  - Gameplay reads actions (`INPUT_ACTIONS`, `actionHeld`, `actionPressed` in `js/core/input.js`), so buttons would map onto the same actions, with a page beside KEYS on SETTINGS > CONTROLS
 - [ ] Refactor the single-file `game.js` into modular ES modules (input, physics, entities, AI, levels, HUD, renderer)
 
 ---
@@ -277,7 +292,10 @@ in `scripts/`:
 - [ ] Display a "NEW HIGH SCORE" notification when the player beats their previous best
 - [ ] Add a brief invincibility flash effect when the player respawns after losing a life
 - [ ] Implement a frame rate counter toggle in debug mode
-- [ ] Add keyboard remapping support so players can customize controls
+- [x] Add keyboard remapping support so players can customize controls ([docs/controls.md](docs/controls.md))
+- [ ] Map the mouse to actions on SETTINGS > CONTROLS > KEYS (the keyboard only today)
+- [ ] Stamina rewards from points: a score reward that refills stamina or lowers its costs, coming in the way `staminaImprove` does
+- [ ] Stamina for enemies: a meter that tires them as they attack, with the same costs and refill as the player's
 - [ ] Show a hit-damage number popup above enemies when they take damage
 - [ ] Add a "FIGHT!" text splash at the start of each wave
 - [ ] Smooth the camera lerp during free-scroll transitions between waves
@@ -362,6 +380,7 @@ in `scripts/`:
 - [ ] Implement a master volume slider and mute toggle in the pause menu
 - [ ] Add footstep sounds that vary by surface (concrete, metal grate, wood)
 - [ ] Sound and voices for talking: a blip as a friendly or neutral character's text types out, and a voice per character
+- [ ] Sounds for the level's moving parts: an animated door opening, a cut-scene's start, an alarm while its trigger plays, and a gasp for a character's `shocked` pose
 
 ---
 
@@ -376,6 +395,7 @@ in `scripts/`:
 - [ ] Implement floating score popups at the point of each hit (+100, +200, etc.)
 - [ ] Add a boss health bar that reveals incrementally as a dramatic intro effect
 - [ ] Create a mobile-friendly virtual D-pad and attack button overlay for touch devices
+  - The buttons would press actions (`INPUT_ACTIONS`), as keys and a gamepad do
 - [ ] Show a brief freeze-frame and zoom on the killing blow of each boss
 - [ ] Add an end-of-game credits scroll listing all enemy character names and their sprites
 - [ ] Implement a settings menu for toggling hitbox display, screen shake, and damage numbers
@@ -647,22 +667,27 @@ Intent: a level is art plus one design file, with no code.
   - From: Level Design Config
 - [ ] Questions shown only when cases hold
   - **Issue**: A conversation's questions are all there every time; a design can
-    move on from a question (`set`), but cannot show one only once a case holds,
-    change what a character says from state to state, or give or take an item.
+    move on from a question (`set`), or want them asked in order (`sequence`,
+    whose `pass` can fetch an item), but cannot show one only once a case holds,
+    change what a character says from state to state, or take an item.
   - **Goal**: A question's `when`, `talk` entries by state, and items given or
-    taken by a question, each checked by the validator and counted in the matrix.
+    taken by a single question, each checked by the validator and counted in the
+    matrix.
   - From: Level Design Config
-- [ ] A `field-npc` area inside `#field`
+- [x] A `field-npc` area inside `#field`
   - **Issue**: A `field-npc` area has to sit outside `#field`, which is what keeps
     the player out of it; one inside it warns.
+  - **Done**: an area over `#field` is a hole for everyone it does not name (the
+    front office's desk).
   - **Goal**: An area inside `#field` that is a hole for everyone it does not
     name, so a character can have a corner of the room to itself.
   - From: Level Design Config
 - [ ] More layer effects
-  - **Issue**: `ANIMATE.` takes `opacity` and `rotate`, one effect a layer, and an
-    effect inside another warns and is not drawn.
-  - **Goal**: Effects inside effects, and more of them (scale, a sliding loop,
-    color), in `LEVEL_MAP_EFFECTS` with their checks.
+  - **Issue**: `ANIMATE.` takes `opacity`, `rotate`, `scale` and `zoom`; a zoom may
+    sit inside another effect, since it draws nothing, but any other effect inside
+    another warns and is not drawn.
+  - **Goal**: Effects inside effects, and more of them (a sliding loop, color), in
+    `LEVEL_MAP_EFFECTS` with their checks.
   - From: Level Design Config
 - [ ] Art: the Bad Bar's bathroom door as an `ENTERABLE-` of its own
   - **Issue**: `door-bathroom` in `enterables/badBar.svg` is ordinary art.
@@ -707,8 +732,10 @@ Intent: a level is art plus one design file, with no code.
 - [ ] Automated tests for the level design code, run in CI
   - **Issue**: The validator, draft migration, suggestions and director were
     checked by hand-run headless browser pages kept in the git-ignored `.tmp/`
-    (now also crews, conditions, the inventory, the item screen, the command line
-    and the real `theStreets` file, played through its doors). In the repository,
+    (now also crews, conditions, the inventory, the item screen, the command line,
+    the controls and stamina, animated doors and cut-scenes, triggers and endless
+    sets, the secretary, and the real `theStreets` file, played through its
+    doors). In the repository,
     `scripts/checkLevelDesign.js --all --matrix` runs the validator and the action
     matrix in node for every sandbox test, and `scripts/checkLevelDesignVocab.js`
     checks the vocabulary, the schema and the `level-design` skill; nothing runs
@@ -718,6 +745,31 @@ Intent: a level is art plus one design file, with no code.
     parser, `Inventory` and the command line's parser, plus a headless run of each
     sandbox step's checklist, all run by a workflow on every push, with the two
     check scripts above.
+  - From: Level Design Config
+- [ ] Zoom the play view outside cut-scenes
+  - **Issue**: `ANIMATE.zoom` moves the view only while an animated door's or a
+    trigger's timeline plays; a level cannot zoom in on a moment of play.
+  - **Goal**: A zoom a design or a trigger of `type(level)` can hold while the
+    fight goes on, with the camera, the HUD and the hit boxes following it.
+  - From: Level Design Config
+- [ ] `spawn()` of objects other than items
+  - **Issue**: `spawn(item, <item>)` puts an item down; nothing can put down a
+    crate, a breakable or a pickup.
+  - **Goal**: `spawn(object, <name>)` for breakables and pickups by their asset
+    name, checked against `config/object-assets.json`.
+  - From: Level Design Config
+- [ ] Light layers drawn over the characters
+  - **Issue**: The alarm, like every `ANIMATE-` piece, is drawn under the
+    characters, so a red wash over the room leaves them unlit.
+  - **Goal**: A layer that is drawn over the characters (a modifier such as
+    `over()`, or a name prefix), for lights, washes and weather.
+  - From: Level Design Config
+- [ ] The action matrix for `spawn()` groups
+  - **Issue**: A group started only by a `spawn()` layer (an endless set) is not
+    one of the matrix's groups, so its reports (`spawn:`, `defeated:`) are not
+    actions in the table.
+  - **Goal**: The matrix reads the art's `spawn()` layers, free-standing and in
+    triggers, as starts of their groups, in the scene and at the trigger's outcome.
   - From: Level Design Config
 
 ---

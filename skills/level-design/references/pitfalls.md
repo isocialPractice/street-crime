@@ -31,7 +31,7 @@ step for it.
 
 | Reported | Kinds |
 | --- | --- |
-| once per run | `break:`, `event:`, `animate:`, `state:`, `arrive:`, and `spawn:`, `defeated:`, `fled:` until the group starts again |
+| once per run | `break:`, `event:`, `animate:`, `state:`, `arrive:`, `pass:`, `fail:`, `trigger:`, and `spawn:`, `defeated:`, `fled:` until the group starts again (an endless set's next set is a start) |
 | each time it becomes true again | `case:` (turning false lets it be reported again), `unlock:` and `lock:` (each after the other) |
 | every time | `enter:`, `exit:`, `interact:`, `locked:`, `take:`, `use:`, `drop:`, `combine:`, `look:`, `talk:` |
 
@@ -119,12 +119,75 @@ when a design treats them as one:
   out; key `talk` by group, by character or by type.
 - **A choice over 48 characters.** A question's `say` or the `bye` line wraps onto a
   second line in the list. Keep the player's lines short; the replies can be long.
-- **A `field-npc` area that overlaps `field`.** The player can walk into it, and the
-  level map warns. Draw a character's own area outside `field`, the way a counter
-  keeps a bartender behind it.
+- **A `field-npc` area that overlaps `field`.** The overlap is cut out of the floor for
+  the player and every character the area does not name, the way a desk's front keeps
+  the player on the near side. Draw it on purpose: a strip the size of the counter's
+  front, not half the room.
 - **People `in` a building appear the first time the player walks in.** Their
   `spawn:<group>` is reported then, not when the state starts, and only once: they
   stay for the run.
+
+## Asked in order
+
+A conversation with a `sequence` passes or fails, and the checks name what is wrong
+with it:
+
+- **The last question needs no `reply`.** `pass.reply` is said instead; every other
+  question needs one, and a name in `sequence` that no question has warns.
+- **`fail.flee` is a layer of the character's own scene**: the building its group is
+  `in`, else the level SVG. A door drawn in the street does not count for a clerk
+  inside; the validator says which scene it looked in, and the closest name there.
+- **`pass:` and `fail:` go out once**, when the reaction is over: the item handed
+  over, or the character through the door. A step on `talk:` fires long before.
+- **`pass.fetch` is an item of the catalog.** With no room in the player's pockets the
+  character keeps it until they talk again, so a step on `take:<item>` waits too.
+- **`bye` forgets the progress.** A player who leaves halfway has failed nothing; a
+  design that treats leaving as a fail needs its own step on `exit:`.
+
+## Art that names a group
+
+**What happens.** A `spawn(enemy, <group>)` layer names a group the design must have
+under `groups`. The art is shared: every design that runs on it, every SANDBOX TEST
+step on the same level included, gets the warning `spawn(enemy, <group>) in <scene>
+names group "<group>", which is not under "groups" > "enemy"`, and in play the layer
+brings nobody.
+
+**Fix.** Define the group in every design that runs on that art, or give the steps
+that should not have it a copy of the art without the layer (a test's `enterables`).
+
+## A trigger's contents wait
+
+What is inside a trigger (`OBJECT-` with `triggered()`) is not there until it fires:
+an `INVENTORY-` item cannot be taken, frames are not drawn, a `spawn()` does not start.
+It fires the first time its outcome has happened, once the player is in its scene.
+A step on `take:<item>` for an item in a trigger therefore waits on the trigger's
+`pass:` or `fail:`; the matrix keeps the item out of reach until then, and says so
+(`it appears when <who> fails`).
+
+## Timed layers need their seconds
+
+- `ANIMATE.scale` and `ANIMATE.zoom` need a `duration`, in the name (`duration: 1`) or
+  in a `duration(1)` just above; without one they do nothing and warn.
+- `ANIMATE.zoom` plays only in an animated door or a cut-scene; anywhere else it warns.
+- An `ENTERABLE(animate)-` with no `require()` inside it cannot be entered, and warns.
+- A modifier (`delay()`, `duration()`, `mode()`) applies to the next timed layer below
+  it at the same level, in the Layers panel's order. One with nothing timed below it
+  warns.
+
+## Illustrator's codes
+
+Illustrator writes some punctuation into layer ids as codes: `x2C` for a comma, `x28`
+and `x29` for brackets. A name that kept the code where a comma was meant
+(`orientation:x2C x: right`) is read as meant, `orientation: x`, with a warning to
+rename the layer. Rename it, so the art and the warning list agree.
+
+## An endless set's reports
+
+A group with `"repeat": true` reports `spawn:<group>` and `defeated:<group>` for every
+set, each forgotten before the next: a step on `defeated:` fires after the first set.
+`alive` counts only the members standing in the player's scene, so it is 0 between
+sets and again once the player walks out. To end the waves, step on leaving the room,
+or give the group a number of sets (`"repeat": 3`).
 
 ## Drafts write people another way
 
@@ -153,8 +216,9 @@ door, breakable, item and trigger area alone.
   must be in it until each level has its own.
 - `"spawn": "left"` brings the player on at the level's left edge, which suits the
   start or a handover more than a fade in the middle (ROADMAP open decision 3).
-- Item storage, every-time trigger areas, and friendly or neutral characters who
-  follow the player or run from a fight are planned (see the end of `patterns.md`).
+- Item storage, every-time trigger areas, zooming the play view, and friendly or
+  neutral characters who follow the player or run from a fight are planned (see the
+  end of `patterns.md`).
 
 ## Reading the matrix
 

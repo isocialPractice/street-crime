@@ -25,16 +25,51 @@
 //                           so whoever stands above its bottom edge is behind it
 //   negative-space          a hole in #field that nobody can walk into
 //
-// Two names take arguments in brackets, and go on any layer:
+// Some names take arguments in brackets, and go on any layer:
 //
 //   ANIMATE.opacity(range: -20)     a blink: the layer's own opacity, then 20
 //                                   lower; range: 10, 15 flickers by 10 to 15
 //   ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)
 //                                   a swing (or, at 360, a spin) about that
 //                                   point of the layer's box
+//   ANIMATE.scale(type: 1d, orientation: x, x: right, y: center, divider: 3, duration: 1)
+//                                   a one-shot resize about that point: to a
+//                                   third of its width, held by its right edge
+//   ANIMATE.zoom(type: in, x: middle, y: center, percent: 150, duration: 1)
+//                                   the view zooming toward that point of the
+//                                   layer's box, in a cut-scene or an animated
+//                                   door; the layer itself is drawn as it is
 //   field-npc(BadBartender)         an area only the characters it names stand
 //                                   in: names, a type (friendly, neutral), or
 //                                   several, field-npc(BarGuy, BarGirl)
+//
+//   ENTERABLE(animate)-<name>       an enterable whose way in is its own box and
+//   RESTRICTED(animate)-<name>      the animation inside it, opened as its
+//                                   require() says; no ENTER- is needed
+//
+// Modifier layers are empty layers (an empty group, or a rect with no fill)
+// named like a call, read the same way:
+//
+//   require(keypress)               what opens an animated door: the interact
+//   require(inventory-item: key)    key, walking into it carrying the item, or
+//   require(keypress, inventory-item: key)    the key while carrying it
+//   type(cut-scene), type(level)    how a door's or a trigger's timeline plays
+//   delay(0.5), duration(1)         seconds before, and how long, for the next
+//   mode(yoyo)                      timed layer below it; loop, yoyo, sequence
+//                                   or hold
+//   triggered(SecretiveSecretary, fail)   makes the OBJECT- it is in a trigger:
+//                                   what is in it waits until that outcome
+//   spawn(enemy, <group>)           starts that level design group here, the
+//   spawn(item, <item>)             layer's foot where they come out; or an item
+//
+// Timed layers are ANIMATE- frames, ANIMATE.scale and ANIMATE.zoom, the start
+// of ANIMATE.opacity and ANIMATE.rotate, spawn(), and an INVENTORY- inside a
+// trigger. Inside an animated door or a trigger they play one after another
+// in the Layers panel's order, each delay counted from the end of the one
+// before (see "Timelines" below).
+//
+// Illustrator writes some punctuation in a name as hex codes, _x2C_ a comma
+// and _x28_ and _x29_ the brackets, and they are read as what they stand for.
 //
 // MISSING-, SWITCH- and USABLE- are reserved: recognised, listed, and warned
 // about once, so a level can be named for them before they work.
@@ -61,7 +96,13 @@
 // RESTRICTED is an enterable that starts locked, so it shares the enterable
 // kind: a door inside it finds it as its enterable, and its interior is looked
 // up the same way.
+// ENTERABLE(animate)- and RESTRICTED(animate)- come before the plain forms,
+// which would otherwise read "animate_-warehouse" as the name. The id
+// Illustrator makes of "ENTERABLE(animate)-warehouse" is
+// "ENTERABLE_animate_-warehouse"; both are matched.
 const LEVEL_MAP_RULES = [
+    { kind: 'enterable', label: 'ENTERABLE(animate)',  re: /^ENTERABLE(?:\(animate\)|_animate_)[-_]?(.+)$/, animated: true },
+    { kind: 'enterable', label: 'RESTRICTED(animate)', re: /^RESTRICTED(?:\(animate\)|_animate_)[-_]?(.+)$/, restricted: true, animated: true },
     { kind: 'enterable', label: 'ENTERABLE',      re: /^ENTERABLE[-_](.+)$/ },
     { kind: 'enterable', label: 'RESTRICTED',     re: /^RESTRICTED[-_](.+)$/, restricted: true },
     { kind: 'require',   label: 'REQUIRE',        re: /^REQUIRE[-_](.+)$/ },
@@ -100,13 +141,35 @@ const LEVEL_MAP_EFFECTS = {
     rotate:  { keys: ['x', 'y', 'direction', 'degrees', 'duration', 'name'], required: ['degrees'],
                x: ['left', 'middle', 'right'], y: ['top', 'center', 'bottom'],
                direction: ['both', 'clock', 'counter'] },
+    // One of percent and divider says how big it ends; duration may come
+    // from a duration() beside it instead. needs says so, for the vocabulary.
+    scale:   { keys: ['type', 'orientation', 'x', 'y', 'percent', 'divider', 'duration', 'delay', 'ease', 'name'], required: [],
+               needs: ['percent or divider', 'duration (here or in a duration() above it)', 'orientation with type: 1d'],
+               type: ['2d', '1d'], orientation: ['x', 'y'], x: ['left', 'middle', 'right'], y: ['top', 'center', 'bottom'],
+               ease: ['linear', 'ease-in', 'ease-out', 'ease-in-out'] },
+    zoom:    { keys: ['type', 'x', 'y', 'percent', 'divider', 'duration', 'delay', 'name'], required: [],
+               needs: ['percent or divider', 'duration (here or in a duration() above it)'],
+               type: ['in', 'out'], x: ['left', 'middle', 'right'], y: ['top', 'center', 'bottom'] },
 };
 
 // Words an artist may reach for that mean one of the effects above.
 const LEVEL_MAP_EFFECT_SYNONYMS = {
     flicker: 'opacity', blink: 'opacity', fade: 'opacity', alpha: 'opacity', flash: 'opacity',
     swing: 'rotate', spin: 'rotate', turn: 'rotate', rotation: 'rotate', sway: 'rotate',
+    resize: 'scale', grow: 'scale', shrink: 'scale', stretch: 'scale', squash: 'scale', size: 'scale',
+    magnify: 'zoom', camera: 'zoom', closeup: 'zoom',
 };
+
+// Modifier layers (see the header), and the words they take.
+const LEVEL_MAP_MODIFIERS = ['require', 'type', 'delay', 'duration', 'mode', 'triggered', 'spawn'];
+const LEVEL_MAP_TIMELINE_TYPES = ['level', 'cut-scene'];
+const LEVEL_MAP_PLAY_MODES = ['loop', 'yoyo', 'sequence', 'hold'];
+const LEVEL_MAP_PLAY_MODE_SYNONYMS = { pingpong: 'yoyo', 'ping-pong': 'yoyo', bounce: 'yoyo', once: 'sequence',
+                                       repeat: 'loop', cycle: 'loop', still: 'hold', freeze: 'hold' };
+const LEVEL_MAP_OUTCOMES = ['pass', 'fail'];
+const LEVEL_MAP_SPAWN_TYPES = ['enemy', 'friendly', 'neutral', 'item'];
+const LEVEL_MAP_SPAWN_TYPE_SYNONYMS = { enemies: 'enemy', foe: 'enemy', foes: 'enemy', friend: 'friendly', friends: 'friendly',
+                                        npc: 'neutral', npcs: 'neutral', items: 'item', pickup: 'item' };
 
 // The character types a field-npc can name instead of characters.
 const LEVEL_MAP_NPC_TYPES = ['friendly', 'neutral'];
@@ -126,17 +189,46 @@ const LEVEL_MAP_SPRITE_PAD = 6;
 // event.detail.event, or detail.kind and detail.key separately.
 const LEVEL_MAP_EVENTS = new EventTarget();
 
+// What passing and failing are for a layer of the level, by the event it
+// sends: reported as "pass:<name>" and "fail:<name>", once per run, by the
+// run's runtime (js/level/level-runtime.js, outcome). A character's are its
+// conversation's (js/ui/talk.js).
+const LEVEL_MAP_OUTCOME_OF = { interact: 'pass', break: 'pass', unlock: 'pass', enter: 'pass', take: 'pass', locked: 'fail' };
+
 function levelMapEmit(kind, key) {
     const event = `${kind}:${key}`;
     LEVEL_MAP_EVENTS.dispatchEvent(new CustomEvent('levelmap', { detail: { kind, key, event } }));
+    const outcome = LEVEL_MAP_OUTCOME_OF[kind];
+    if (outcome && typeof levelRuntime !== 'undefined' && levelRuntime?.outcome) levelRuntime.outcome(outcome, key);
 }
 
-// levelMapRule - which rule an id falls under, as { kind, label, name }, or
-// null. name is the part after the prefix; for a hole it is the whole id.
+// ── Illustrator's codes ───────────────────────────────────────────────────────
+// Illustrator writes some punctuation in a layer name as hex codes: "_x2C_" a
+// comma, "_x28_" and "_x29_" the brackets. A code that lost its underscores
+// on the way ("orientation:x2C", which is what Illustrator made of
+// "orientation: x,") stands for its letter and the comma; odd says so, for a
+// warning to rename the layer.
+const LEVEL_MAP_CODES = { '2C': ', ', '28': '(', '29': ')' };
+
+function levelMapDecodeCodes(text) {
+    let odd = false;
+    const out = String(text ?? '')
+        .replace(/_x(2C|28|29)_/gi, (_, hex) => LEVEL_MAP_CODES[hex.toUpperCase()])
+        .replace(/(^|[\s:(,])x2C(?=[\s_),]|$)/gi, (_, before) => { odd = true; return `${before}x, `; });
+    return { text: out, odd };
+}
+
+// levelMapRule - which rule an id falls under, as { kind, label, name,
+// restricted, animated }, or null. name is the part after the prefix; for a
+// hole it is the whole id. Illustrator's codes are read first.
 function levelMapRule(id) {
+    const text = levelMapDecodeCodes(id).text;
     for (const rule of LEVEL_MAP_RULES) {
-        const match = rule.re.exec(id);
-        if (match) return { kind: rule.kind, label: rule.label, name: match[1] || id, restricted: !!rule.restricted };
+        const match = rule.re.exec(text);
+        if (match) {
+            return { kind: rule.kind, label: rule.label, name: match[1] || id,
+                     restricted: !!rule.restricted, animated: !!rule.animated };
+        }
     }
     return null;
 }
@@ -145,9 +237,14 @@ function levelMapRule(id) {
 // Each form is read from the name as typed, and from the id Illustrator made
 // of it, where brackets, commas and spaces are gone and every run of them is
 // one "_". A copy's "-<n>" comes after the "_" that was the closing bracket.
+// A modifier's id is its word, "_", what was in the brackets, and the "_" of
+// the closing bracket, so "require_keypress_" or "delay_0.5_": art such as
+// "spawn_point" does not end in "_" and is not read as one.
 const LEVEL_MAP_ARG_RULES = [
     { kind: 'effect',   label: 'ANIMATE.',  name: /^ANIMATE\.([A-Za-z]+)\s*\((.*)\)$/s, id: /^_?ANIMATE\.([A-Za-z]+)(?:_(.*))?$/ },
     { kind: 'npcField', label: 'field-npc', name: /^field-npc\s*\((.*)\)$/is,             id: /^_?field-npc_(.*)$/i },
+    { kind: 'modifier', label: 'modifier',  name: /^(require|type|delay|duration|mode|triggered|spawn)\s*\((.*)\)$/is,
+                                            id: /^_?(require|type|delay|duration|mode|triggered|spawn)_(.+)_(?:-\d+)?$/i },
 ];
 
 // _levelMapLayerName - a layer's name: as typed (data-name, trimmed), else its id.
@@ -156,23 +253,28 @@ function _levelMapLayerName(el) {
 }
 
 // levelMapNameRule - which name with arguments a layer has, as { kind, label,
-// effect, text, written }, or null. effect is the word after ANIMATE. in lower
-// case; text is what was in the brackets, with the id's "_" read as spaces;
-// written says which of the two forms it was read from.
+// effect, word, text, written, coded }, or null. effect is the word after
+// ANIMATE. in lower case, word that or a modifier's word; text is what was in
+// the brackets, with the id's "_" read as spaces; written says which of the
+// two forms it was read from, and coded that an Illustrator code in it had
+// lost its underscores (levelMapDecodeCodes).
 function levelMapNameRule(name, id = '') {
+    const typedName = levelMapDecodeCodes(String(name || '').trim());
     for (const rule of LEVEL_MAP_ARG_RULES) {
-        const typed = rule.name.exec(String(name || '').trim());
-        if (typed) {
-            const effect = rule.kind === 'effect' ? typed[1].toLowerCase() : null;
-            return { kind: rule.kind, label: rule.label, effect, text: typed[typed.length - 1], written: 'name' };
-        }
+        const typed = rule.name.exec(typedName.text);
+        if (!typed) continue;
+        const word = rule.kind === 'npcField' ? null : typed[1].toLowerCase();
+        return { kind: rule.kind, label: rule.label, effect: rule.kind === 'effect' ? word : null, word,
+                 text: typed[typed.length - 1], written: 'name', coded: typedName.odd };
     }
+    const madeId = levelMapDecodeCodes(String(id || '').trim());
     for (const rule of LEVEL_MAP_ARG_RULES) {
-        const made = rule.id.exec(String(id || '').trim());
+        const made = rule.id.exec(madeId.text);
         if (!made) continue;
-        const rest = (made[made.length - 1] || '').replace(/_-\d+$/, '_');
-        const effect = rule.kind === 'effect' ? made[1].toLowerCase() : null;
-        return { kind: rule.kind, label: rule.label, effect, text: rest.replace(/_+/g, ' ').trim(), written: 'id' };
+        const rest = rule.kind === 'modifier' ? made[2] : (made[made.length - 1] || '').replace(/_-\d+$/, '_');
+        const word = rule.kind === 'npcField' ? null : made[1].toLowerCase();
+        return { kind: rule.kind, label: rule.label, effect: rule.kind === 'effect' ? word : null, word,
+                 text: rest.replace(/_+/g, ' ').trim(), written: 'id', coded: madeId.odd };
     }
     return null;
 }
@@ -185,7 +287,7 @@ function _levelMapLooksLikeArgs(name) {
     const head = /^([^()[\]\s]+)\s*[([]/.exec(String(name || '').trim())?.[1];
     if (!head) return false;
     return /^animate\b/i.test(head) || /^[A-Z]{3,}[-_.]/.test(head)
-        || !!_levelMapClosest(head.toLowerCase(), ['field-npc']);
+        || !!_levelMapClosest(head.toLowerCase(), ['field-npc', ...LEVEL_MAP_MODIFIERS]);
 }
 
 // _levelMapClosest - the option nearest a word, with the level design's
@@ -228,11 +330,23 @@ const LEVEL_MAP_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 //
 //   opacity  { range: [n] or [a, b], fps: n or null, name }
 //   rotate   { x, y, direction, degrees, duration: n or null, name }
+//   scale    { type, orientation, x, y, percent, divider, duration, delay, ease, name, factor }
+//   zoom     { type, x, y, percent, divider, duration, delay, name, factor }
+//
+// A scale's factor is its end size over the drawn size; a zoom's is how much
+// bigger the view shows things (under 1 for out).
+const LEVEL_MAP_EFFECT_DEFAULTS = {
+    opacity: () => ({ range: null, fps: null, name: null }),
+    rotate:  () => ({ x: 'middle', y: 'center', direction: 'both', degrees: null, duration: null, name: null }),
+    scale:   () => ({ type: '2d', orientation: null, x: 'middle', y: 'center', percent: null, divider: null,
+                      duration: null, delay: null, ease: 'linear', name: null, factor: null }),
+    zoom:    () => ({ type: 'in', x: 'middle', y: 'center', percent: null, divider: null,
+                      duration: null, delay: null, name: null, factor: null }),
+};
+
 function _levelMapEffectArgs(effect, pieces, say) {
     const def = LEVEL_MAP_EFFECTS[effect];
-    const args = effect === 'rotate'
-        ? { x: 'middle', y: 'center', direction: 'both', degrees: null, duration: null, name: null }
-        : { range: null, fps: null, name: null };
+    const args = LEVEL_MAP_EFFECT_DEFAULTS[effect]();
     const seen = new Set();
     for (const { key, values } of pieces) {
         if (!key) {
@@ -283,6 +397,11 @@ function _levelMapEffectArgs(effect, pieces, say) {
         }
         if (numbers.length > 1) say(`${key} takes one number, so only ${values[0]} is read`);
         const n = numbers[0];
+        if (key === 'delay') {
+            if (n < 0) say('delay is seconds before it starts, 0 or more, so it is left out');
+            else args.delay = n;
+            continue;
+        }
         if (key === 'degrees') {
             if (n < 0) say(`degrees is how far it turns; direction says which way (counter for the other way), so ${-n} is used`);
             args.degrees = Math.abs(n);
@@ -300,7 +419,44 @@ function _levelMapEffectArgs(effect, pieces, say) {
         say(effect === 'opacity' ? 'needs a range, such as range: -20 (a blink) or range: 10, 15 (a flicker), so it does nothing'
                                  : 'needs degrees, such as degrees: 30, so it does nothing');
     }
+    if (effect === 'scale' || effect === 'zoom') return { args, ok: _levelMapSizeArgs(effect, args, say) && !missing.length };
     return { args, ok: !missing.length };
+}
+
+// _levelMapSizeArgs - a scale's or a zoom's amount read into args.factor.
+// One of percent and divider is needed (percent wins when both are given). A
+// scale of type 1d needs an orientation. A zoom's amount is read its type's
+// way: in, percent: 80 still zooms in. Returns whether it can play; whether
+// it has a duration is known once the modifiers beside it are read.
+function _levelMapSizeArgs(effect, args, say) {
+    if (args.percent === null && args.divider === null) {
+        say(effect === 'scale'
+            ? 'needs percent: or divider:, such as divider: 3 (a third the size) or percent: 110, so it does nothing'
+            : 'needs percent: or divider:, such as percent: 150 or divider: 2, so it does nothing');
+        return false;
+    }
+    if (args.percent !== null && args.divider !== null) {
+        say(`has both percent: ${args.percent} and divider: ${args.divider}; percent is used`);
+        args.divider = null;
+    }
+    if (effect === 'scale') {
+        if (args.type === '1d' && !args.orientation) {
+            say('type: 1d needs orientation: x (the width) or orientation: y (the height), so it does nothing');
+            return false;
+        }
+        if (args.type === '2d' && args.orientation) say(`orientation: ${args.orientation} is only read with type: 1d, so it scales both ways`);
+        args.factor = args.percent !== null ? args.percent / 100 : 1 / args.divider;
+        return true;
+    }
+    const amount = args.percent !== null ? args.percent / 100 : args.divider;
+    let bigger = amount;
+    if (amount < 1) {
+        say(`${args.percent !== null ? `percent: ${args.percent} is under 100` : `divider: ${args.divider} is under 1`}; `
+          + `a zoom ${args.type} is read as ${+(1 / amount).toFixed(3)} times`);
+        bigger = 1 / amount;
+    }
+    args.factor = args.type === 'out' ? 1 / bigger : bigger;
+    return true;
 }
 
 // levelMapRotateRange - the angles a rotation turns through, [from, to] in
@@ -329,6 +485,14 @@ function _levelMapEffectPivot(box, args) {
 // through the farthest corner.
 function _levelMapEffectSweep(effect, box, pivot, args) {
     const pad = LEVEL_MAP_SPRITE_PAD;
+    // A scale that grows reaches past its box, about the pivot, by its factor.
+    if (effect === 'scale' && pivot && args.factor > 1) {
+        const fx = args.type === '1d' && args.orientation === 'y' ? 1 : args.factor;
+        const fy = args.type === '1d' && args.orientation === 'x' ? 1 : args.factor;
+        const x = pivot.x + (box.x - pivot.x) * fx;
+        const y = pivot.y + (box.y - pivot.y) * fy;
+        return _levelMapPad({ x, y, width: box.width * fx, height: box.height * fy }, pad);
+    }
     if (effect !== 'rotate' || !pivot) return _levelMapPad(box, pad);
     const corners = [
         { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
@@ -664,17 +828,19 @@ function _levelMapFrameRun(base) {
 }
 
 // _levelMapFrames - the frame files for one ANIMATE piece, as { name, paths }.
-// First found wins: a numbered run in the level's own objects/ folder, the
-// same run in the shared assets/objects/, then a single file in either. A
-// name that finds nothing is tried again without a trailing "-<n>", the suffix
-// Illustrator gives a duplicated layer, so a copied sign shares its frames.
-function _levelMapFrames(assetName, levelDir) {
+// First found wins: a numbered run in the objects/ folder of each of the
+// level's folders (levelDirs, nearest first: an interior's own, then the
+// level's it opens from), the same run in the shared assets/objects/, then a
+// single file in any. A name that finds nothing is tried again without a
+// trailing "-<n>", the suffix Illustrator gives a duplicated layer, so a
+// copied sign shares its frames.
+function _levelMapFrames(assetName, levelDirs) {
     const names = [assetName];
     const unsuffixed = assetName.replace(/-\d+$/, '');
     if (unsuffixed !== assetName) names.push(unsuffixed);
 
     for (const name of names) {
-        const folders = [`${levelDir}objects/`, 'assets/objects/'];
+        const folders = [...levelDirs.map(dir => `${dir}objects/`), 'assets/objects/'];
         for (const folder of folders) {
             const run = _levelMapFrameRun(folder + name);
             if (run.length) return { name, paths: run };
@@ -746,9 +912,12 @@ function _levelMapFramePlacement(frameText, box) {
 // exists, else null. State art is drawn over the breakable's own box, the way
 // the crate's intact, damaged and broken sprites share one size, so it is
 // exported on an artboard the size of the piece it replaces.
-function _levelMapStateSprite(levelDir, name, state) {
-    const path = `${levelDir}objects/${name}_${state}.svg`;
-    return _levelMapReadSvg(path) === null ? null : path;
+function _levelMapStateSprite(levelDirs, name, state) {
+    for (const dir of levelDirs) {
+        const path = `${dir}objects/${name}_${state}.svg`;
+        if (_levelMapReadSvg(path) !== null) return path;
+    }
+    return null;
 }
 
 // levelMapFrameMarkup - a frame's SVG text with its viewBox replaced, and any
@@ -976,7 +1145,9 @@ function _levelMapMovingLayers(map, root, vb, requests, worldWidth, worldHeight,
     const all = Array.from(root.querySelectorAll('[id]')).filter(el => !el.closest('defs'));
     // Effects (ANIMATE.<effect>(...)) are drawn on their own too, so a design
     // cannot also move one, or a layer inside or around one.
-    const strip = new Set([...map.stripIds, ...map.effects.map(effect => effect.id)]);
+    // A zoom draws nothing of its own, so what it wraps stays in the slices
+    // (a door narrowing inside the scale around it).
+    const strip = new Set([...map.stripIds, ...map.effects.filter(effect => effect.effect !== 'zoom').map(effect => effect.id)]);
     const live = all.filter(el => strip.has(el.getAttribute('id').trim()));
     const found = [];   // { el, entry, region } or { el, effect, region }, one per element
 
@@ -1100,11 +1271,19 @@ function _levelMapClampBox(box, vb) {
 // world. Boxes are in viewBox units ({ x, y, width, height }, as elsewhere in
 // svg-scenes.js); world boxes are in world pixels ({ x, y, w, h }, as entities
 // have them). field is the scene's #field shape, used to check holes, and
-// levelDir is the level's folder, where ANIMATE frames are looked for. layers
-// are the layers a level design moves, as levelDesignLayerMoves lists them.
+// levelDir is the scene's folder, where its interiors are (enterables/) and
+// its ANIMATE frames (objects/); levelDirs are the folders frames are looked
+// for in, nearest first (an interior's own, then the level's it opens from),
+// and levelRoot the level's own folder, which a test's enterables are written
+// from. layers are the layers a level design moves, as levelDesignLayerMoves
+// lists them; enterables is the SANDBOX TEST's, to find an animated door's
+// interior by.
 //
-//   enterables  { id, name, box, world, restricted, requires: [{ id, type, name }] }
-//   hotspots    { id, type, enterable, restricted, box, world, push }
+//   enterables  { id, name, box, world, restricted, requires: [{ id, type, name }],
+//                 animated, door }, door for an animated one: { require: { keypress,
+//                 item }, type, timeline, length }
+//   hotspots    { id, type, enterable, restricted, box, world, push, animated }, an
+//               animated door's being its own box
 //   events      { id, name, box, world }
 //   reserved    { id, label, name, box, world }, recognised but not built
 //   objects     { id, name, box, world, children: [ids] }
@@ -1126,6 +1305,16 @@ function _levelMapClampBox(box, vb) {
 //   slabs       { box, world, layers: [ids], names, slices: [markup], sprites: [markup] },
 //               the areas moved layers and effects are redrawn in; names are what
 //               each layer reports as
+//   modifiers   { id, name, word, args, box, world, parent, owner, target }, the
+//               modifier layers: owner the door or trigger it says something
+//               about, target the timed layer it applies to
+//   triggers    { id, name, who, outcome, type, timeline, length, box, world,
+//                 contents }, an OBJECT- holding triggered(); contents are what
+//               waits in it, by id
+//   spawns      { id, type, name, box, world, trigger }, spawn() layers, world null
+//               for an empty one
+//   timelines are [{ id, kind, name, start, duration, end, mode }], seconds from
+//               when the door is used or the trigger fires
 //   layerRequests { path, problem, matches }, one per layer asked for
 //   ids         every layer name in the art (data-name, else id), for suggestions
 //   regions     every entry above in document order, as { id, kind, parent, world },
@@ -1133,11 +1322,14 @@ function _levelMapClampBox(box, vb) {
 //   stripIds    ids the background image leaves out because they are drawn live
 //   warnings    what in the file will not work as its names suggest
 function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir = '', field = null,
-                                  layers = [] } = {}) {
+                                  layers = [], levelDirs = null, levelRoot = null, enterables = null } = {}) {
+    const dirs = levelDirs && levelDirs.length ? levelDirs : [levelDir];
     const map = {
-        vb: null, scale: { x: 0, y: 0 }, levelDir,
+        vb: null, scale: { x: 0, y: 0 }, levelDir, levelDirs: dirs, levelRoot: levelRoot ?? levelDir,
+        enterablesGiven: enterables || null,
         enterables: [], hotspots: [], objects: [], animations: [], breakables: [], items: [], depths: [],
         holes: [], events: [], reserved: [], effects: [], npcFields: [], layers: [], slabs: [], layerRequests: [],
+        modifiers: [], triggers: [], spawns: [],
         ids: [], regions: [], stripIds: [], warnings: [],
     };
     const warn = text => map.warnings.push(text);
@@ -1158,6 +1350,8 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
         const named = new Map();   // "<kind>:<name>" -> first id, to catch two of one name
 
         const effectEls = new Map();   // ANIMATE. element -> its map.effects entry, for the slabs
+        const els = new Map();         // element -> { kind, entry }, for the timelines
+        const modEls = new Map();      // modifier element -> its map.modifiers entry
 
         for (const el of root.querySelectorAll('[id]')) {
             if (el.closest('defs')) continue;
@@ -1165,16 +1359,20 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             const name = _levelMapLayerName(el);
             const argRule = levelMapNameRule(name, id);
             if (argRule) {
-                _levelMapArgLayer(map, { el, root, vb, id, name, rule: argRule, effectEls, named,
+                _levelMapArgLayer(map, { el, root, vb, id, name, rule: argRule, effectEls, els, modEls, named,
                                          field, worldWidth, worldHeight, warn });
                 continue;
             }
-            if (_levelMapLooksLikeArgs(name)) {
+            // An animated door's name has brackets too, and is no name with
+            // arguments.
+            const rule = levelMapRule(id);
+            if (!rule?.animated && _levelMapLooksLikeArgs(name)) {
+                const head = /^([^()[\]\s]+)/.exec(name)?.[1]?.toLowerCase() || '';
                 warn(`"${name}" looks like a layer name with arguments, but matches none `
-                   + '(ANIMATE.opacity(...), ANIMATE.rotate(...) or field-npc(...))');
+                   + '(ANIMATE.<effect>(...), field-npc(...), or a modifier: '
+                   + `${LEVEL_MAP_MODIFIERS.map(word => `${word}()`).join(', ')})${_levelMapDidYouMean(head, LEVEL_MAP_MODIFIERS)}`);
                 continue;
             }
-            const rule = levelMapRule(id);
             if (!rule) {
                 if (LEVEL_MAP_UNKNOWN_RE.test(id)) warn(`"${id}" looks like a map id but matches no rule`);
                 continue;
@@ -1211,7 +1409,9 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             switch (rule.kind) {
                 case 'enterable':
                     map.enterables.push({ id, name: rule.name, box, world,
-                                          restricted: rule.restricted, requires: [] });
+                                          restricted: rule.restricted, requires: [],
+                                          animated: rule.animated, door: null });
+                    els.set(el, { kind: 'enterable', entry: map.enterables[map.enterables.length - 1] });
                     break;
                 case 'event':
                     map.events.push({ id, name: rule.name, box, world });
@@ -1235,10 +1435,11 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
                     break;
                 }
                 case 'object':
-                    map.objects.push({ id, name: rule.name, box, world, children: [] });
+                    map.objects.push({ id, name: rule.name, box, world, children: [], trigger: null });
+                    els.set(el, { kind: 'object', entry: map.objects[map.objects.length - 1] });
                     break;
                 case 'animate': {
-                    const frames = _levelMapFrames(rule.name, levelDir);
+                    const frames = _levelMapFrames(rule.name, dirs);
                     const entry = {
                         id, assetName: rule.name, box, world,
                         object: _levelMapMappedAncestor(el, root, 'object')?.name || null,
@@ -1249,7 +1450,7 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
                         // Left in the background, so a missing file costs the
                         // animation but never the art.
                         warn(`${id}: no frames named "${rule.name}_0.svg" or "${rule.name}.svg" in `
-                           + `${levelDir}objects/ or assets/objects/, so it stays static`);
+                           + `${dirs.map(dir => `${dir}objects/`).join(', ')} or assets/objects/, so it stays static`);
                     } else {
                         if (frames.paths.length === 1) {
                             warn(`${id} found one frame (${frames.paths[0]}), so there is nothing to animate`);
@@ -1262,7 +1463,10 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
                         entry.drawWorld = _levelMapWorld(entry.drawBox, vb, worldWidth, worldHeight);
                         map.stripIds.push(id);
                     }
+                    entry.mode = null;      // from a mode() beside it, else the test's or CFG's
+                    entry.timing = null;
                     map.animations.push(entry);
+                    els.set(el, { kind: 'frames', entry });
                     break;
                 }
                 case 'breakable': {
@@ -1279,8 +1483,8 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
                         // it, like the crate's three sprites. Without it the
                         // piece shakes as itself and is simply gone once broken.
                         states: {
-                            damaged: _levelMapStateSprite(levelDir, rule.name, 'damaged'),
-                            broken:  _levelMapStateSprite(levelDir, rule.name, 'broken'),
+                            damaged: _levelMapStateSprite(dirs, rule.name, 'damaged'),
+                            broken:  _levelMapStateSprite(dirs, rule.name, 'broken'),
                         },
                     });
                     // Drawn live from its own sprite, so it can shake and break.
@@ -1302,6 +1506,7 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
                                                                 _levelMapParentMatrix(el, root, vb)) : null,
                     });
                     if (painted) map.stripIds.push(id);
+                    els.set(el, { kind: 'item', entry: map.items[map.items.length - 1] });
                     break;
                 }
                 case 'depth': {
@@ -1339,6 +1544,7 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             map.regions.push({ id, kind: rule.label, parent, world });
         }
         _levelMapNpcFieldsShared(map, warn);
+        _levelMapTimelines(map, { root, els, modEls, warn });
         map.ids = [...new Set(Array.from(root.querySelectorAll('[id]'))
             .filter(el => !el.closest('defs'))
             .map(el => _levelMapNames(el).pop()))];
@@ -1358,7 +1564,9 @@ function parseLevelMap(svgText, { worldWidth = 800, worldHeight = 600, levelDir 
             .map(entry => entry.id);
     }
     for (const enterable of map.enterables) {
-        if (!map.hotspots.some(hotspot => hotspot.enterable === enterable.name)) {
+        if (enterable.animated) {
+            _levelMapAnimatedDoor(map, enterable, { levelDir, levelRoot: levelRoot ?? levelDir, enterables, warn });
+        } else if (!map.hotspots.some(hotspot => hotspot.enterable === enterable.name)) {
             warn(`${enterable.id} has no ENTER- hotspot inside it, so it cannot be entered`);
         }
         // Not an error: the level design can name the condition under
@@ -1402,9 +1610,22 @@ function _levelMapRequire(map, el, root, vb, id, rule, worldWidth, worldHeight, 
 // { el, root, vb, id, name, rule, effectEls, named, field, worldWidth,
 // worldHeight, warn }.
 function _levelMapArgLayer(map, c) {
-    const { el, root, vb, id, name, rule, effectEls, named, field, worldWidth, worldHeight, warn } = c;
+    const { el, root, vb, id, name, rule, effectEls, els, modEls, named, field, worldWidth, worldHeight, warn } = c;
     const say = text => warn(`${name}: ${text}`);
     const parent = _levelMapMappedAncestor(el, root)?.id || null;
+    if (rule.coded) say('reads Illustrator\'s code x2C as "x," (a letter and a comma); rename the layer so it reads as meant');
+
+    if (rule.kind === 'modifier') {
+        const args = _levelMapModifierArgs(rule.word, rule.text, say);
+        if (!args) return;
+        const box = _levelMapBox(el, vb);
+        const world = box ? _levelMapWorld(box, vb, worldWidth, worldHeight) : null;
+        const entry = { id, name, word: rule.word, args, box, world, parent, owner: null, target: null };
+        map.modifiers.push(entry);
+        modEls.set(el, entry);
+        map.regions.push({ id, kind: `${rule.word}()`, parent, world });
+        return;
+    }
 
     if (rule.kind === 'npcField') {
         const box = _levelMapBox(el, vb);
@@ -1419,13 +1640,13 @@ function _levelMapArgLayer(map, c) {
             return;
         }
         const normalizedPoints = _levelMapHolePoints(el, box, vb, warn, 'field-npc');
-        // The player's field never reaching it is what keeps the player out.
-        if (field?.normalizedPoints && _levelMapPolygonsOverlap(normalizedPoints, field.normalizedPoints)) {
-            say('overlaps #field, so the player can walk into it; draw it outside #field');
-        }
+        // Where it overlaps #field (a desk's front strip), it is a hole for
+        // the player and for every character it does not name
+        // (stageFieldHoles, js/level/svg-scenes.js).
+        const inField = !!(field?.normalizedPoints && _levelMapPolygonsOverlap(normalizedPoints, field.normalizedPoints));
         const world = _levelMapWorld(box, vb, worldWidth, worldHeight);
         map.npcFields.push({
-            id, label: `field-npc ${[...who.names, ...who.types].join(', ')}`, who, box, world, normalizedPoints,
+            id, label: `field-npc ${[...who.names, ...who.types].join(', ')}`, who, box, world, normalizedPoints, inField,
         });
         map.regions.push({ id, kind: 'field-npc', parent, world });
         return;
@@ -1442,9 +1663,10 @@ function _levelMapArgLayer(map, c) {
     if (!ok) return;
 
     // An effect is cut out and drawn on its own, as a live piece is, so it
-    // can neither sit in one nor hold one, nor sit in another effect.
+    // can neither sit in one nor hold one, nor sit in another effect. A zoom
+    // draws nothing, so it may sit in one (the door's, as it narrows).
     for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
-        if (effectEls.has(node)) {
+        if (effectEls.has(node) && effect !== 'zoom') {
             say(`it is inside ${_levelMapLayerName(node)}, another effect; an effect inside an effect is not drawn`);
             return;
         }
@@ -1467,24 +1689,508 @@ function _levelMapArgLayer(map, c) {
         return;
     }
 
-    // What animate:<name> reports: a name: argument, else the art it wraps.
-    const reportName = args.name || el.querySelector('[id]')?.getAttribute('id').trim() || id;
+    // What animate:<name> reports: a name: argument, else the art it wraps
+    // (the first layer inside that is not a modifier or another effect). A
+    // zoom reports nothing, so it shares the name of the scale around it.
+    const art = Array.from(el.querySelectorAll('[id]'))
+        .find(child => !levelMapNameRule(_levelMapLayerName(child), child.getAttribute('id')));
+    const reportName = args.name || art?.getAttribute('id').trim() || id;
     const key = `effect:${reportName}`;
-    if (named.has(key)) say(`${named.get(key)} reports animate:${reportName} too; give one a name: argument`);
-    else named.set(key, name);
+    if (effect !== 'zoom') {
+        if (named.has(key)) say(`${named.get(key)} reports animate:${reportName} too; give one a name: argument`);
+        else named.set(key, name);
+    }
 
-    const pivot = effect === 'rotate' ? _levelMapEffectPivot(box, args) : null;
+    const pivot = effect === 'opacity' ? null : _levelMapEffectPivot(box, args);
     const sweep = _levelMapEffectSweep(effect, box, pivot, args);
     const world = _levelMapWorld(box, vb, worldWidth, worldHeight);
     const at = pivot && _svgSceneNormalizedBounds({ x: pivot.x, y: pivot.y, width: 0, height: 0 }, vb);
-    map.effects.push({
+    const entry = {
         id, name: reportName, label: `ANIMATE.${effect}`, effect, args, box, world,
         pivot, pivotWorld: at ? { x: at.x * worldWidth, y: at.y * worldHeight } : null,
         sweep, sweepWorld: _levelMapWorld(sweep, vb, worldWidth, worldHeight),
         baseOpacity: _levelMapOwnOpacity(el),
-    });
-    effectEls.set(el, map.effects[map.effects.length - 1]);
+        timing: null, container: null, inactive: false,
+    };
+    map.effects.push(entry);
+    // A zoom draws nothing of its own, so it is no layer of a slab: what it
+    // wraps is drawn as the art around it is.
+    if (effect !== 'zoom') effectEls.set(el, entry);
+    els.set(el, { kind: 'effect', entry });
     map.regions.push({ id, kind: `ANIMATE.${effect}`, parent, world });
+}
+
+// ── Modifier layers ───────────────────────────────────────────────────────────
+// _levelMapItemKnown - whether the item catalog has an item, or null when no
+// catalog is loaded, so nothing can be said.
+function _levelMapItemKnown(item) {
+    if (typeof itemIds !== 'function' || typeof itemDef !== 'function' || !itemIds().length) return null;
+    return !!itemDef(item);
+}
+
+function _levelMapItemCheck(item, what, say) {
+    if (_levelMapItemKnown(item) !== false) return;
+    say(`${what}: ${item} is not in the item catalog${_levelMapDidYouMean(item, itemIds())}`);
+}
+
+// _levelMapModifierArgs - one modifier's arguments, or null when it cannot
+// say anything (after saying why):
+//
+//   delay, duration   { seconds }
+//   mode              { mode }, one of LEVEL_MAP_PLAY_MODES
+//   type              { type }, cut-scene or level
+//   require           { keypress, item }
+//   triggered         { who, outcome }
+//   spawn             { type, name }
+function _levelMapModifierArgs(word, text, say) {
+    const words = String(text || '').split(/[\s,;]+/).filter(Boolean);
+    const one = (what, list, synonyms = {}) => {
+        const w = (words[0] || '').toLowerCase();
+        if (list.includes(w)) {
+            if (words.length > 1) say(`${word}() takes one word, so only ${words[0]} is read`);
+            return w;
+        }
+        const meant = synonyms[w] || _levelMapClosest(w, list);
+        say(`${word}(${words.join(' ')}) is not a ${what}${meant ? `; did you mean ${meant}?` : ''} `
+          + `(the ${what}s are ${list.join(', ')}), so it does nothing`);
+        return null;
+    };
+    switch (word) {
+        case 'delay':
+        case 'duration': {
+            if (words.length > 1) say(`${word}() takes one number, so only ${words[0]} is read`);
+            if (!words.length || !LEVEL_MAP_NUMBER_RE.test(words[0])) {
+                say(`${word}() takes a number of seconds, such as ${word}(${word === 'delay' ? '0.5' : '1'}), so it does nothing`);
+                return null;
+            }
+            const n = Number(words[0]);
+            if (n < 0 || (word === 'duration' && n === 0)) {
+                say(`${word}(${words[0]}): ${word === 'duration' ? 'a duration is more than 0' : 'a delay is 0 or more'} seconds, so it does nothing`);
+                return null;
+            }
+            return { seconds: n };
+        }
+        case 'mode': {
+            const mode = one('mode', LEVEL_MAP_PLAY_MODES, LEVEL_MAP_PLAY_MODE_SYNONYMS);
+            return mode ? { mode } : null;
+        }
+        case 'type': {
+            const type = one('type', LEVEL_MAP_TIMELINE_TYPES);
+            return type ? { type } : null;
+        }
+        case 'require': {
+            const out = { keypress: false, item: null };
+            for (const { key, values } of _levelMapArgPieces(text)) {
+                const rest = values.filter(value => {
+                    if (value.toLowerCase() !== 'keypress') return true;
+                    out.keypress = true;
+                    return false;
+                });
+                if (!key) {
+                    for (const value of rest) {
+                        say(`require(): ${value} is not keypress or inventory-item: <item>${_levelMapDidYouMean(value.toLowerCase(), ['keypress'])}`);
+                    }
+                } else if (key === 'inventory-item') {
+                    if (!rest.length) say('require(): inventory-item: needs an item, such as inventory-item: key');
+                    else out.item = rest[0];
+                    if (rest.length > 1) say(`require(): inventory-item: takes one item, so only ${rest[0]} is read`);
+                } else {
+                    say(`require(): ${key} is not one of keypress, inventory-item${_levelMapDidYouMean(key, ['inventory-item', 'keypress'])}`);
+                }
+            }
+            if (!out.keypress && !out.item) {
+                say('names nothing that opens it: write require(keypress), require(inventory-item: <item>) or both');
+                return null;
+            }
+            if (out.item) _levelMapItemCheck(out.item, 'require(): inventory-item', say);
+            return out;
+        }
+        case 'triggered': {
+            if (words.length < 2) {
+                say('triggered() takes who and what happens, such as triggered(SecretiveSecretary, fail), so it does nothing');
+                return null;
+            }
+            const outcome = words[1].toLowerCase();
+            if (!LEVEL_MAP_OUTCOMES.includes(outcome)) {
+                say(`triggered(): ${words[1]} is not pass or fail${_levelMapDidYouMean(outcome, LEVEL_MAP_OUTCOMES)}, so it does nothing`);
+                return null;
+            }
+            if (words.length > 2) say(`triggered() takes two words, so ${words.slice(2).join(' ')} is not read`);
+            return { who: words[0], outcome };
+        }
+        case 'spawn': {
+            if (words.length < 2) {
+                say('spawn() takes a type and a name, such as spawn(enemy, <group>) or spawn(item, <item>), so it does nothing');
+                return null;
+            }
+            const type = words[0].toLowerCase();
+            if (!LEVEL_MAP_SPAWN_TYPES.includes(type)) {
+                const meant = LEVEL_MAP_SPAWN_TYPE_SYNONYMS[type];
+                say(`spawn(): ${words[0]} is not a type${meant ? `; did you mean ${meant}?` : _levelMapDidYouMean(type, LEVEL_MAP_SPAWN_TYPES)} `
+                  + `(the types are ${LEVEL_MAP_SPAWN_TYPES.join(', ')}), so it does nothing`);
+                return null;
+            }
+            if (words.length > 2) say(`spawn() takes two words, so ${words.slice(2).join(' ')} is not read`);
+            if (type === 'item') _levelMapItemCheck(words[1], 'spawn(item, ...)', say);
+            return { type, name: words[1] };
+        }
+    }
+    return null;
+}
+
+// ── Timelines ─────────────────────────────────────────────────────────────────
+// After every layer is read: which timed layer each delay(), duration() and
+// mode() is for, which door or trigger each require(), type() and
+// triggered() says something about, and each door's and trigger's timeline.
+//
+// Order is the Layers panel's, top to bottom, which in the SVG is siblings
+// last to first, a group before what is inside it. A modifier is for the next
+// timed layer below it at its own level: the nearest earlier sibling that is
+// one. A name's own argument (a scale's duration:) wins over a modifier. In a
+// timeline each timed layer starts its delay after the one before it ends: a
+// scale or a zoom lasts its duration, frames in sequence their run (a
+// duration() beside them says otherwise), and the rest only start there and
+// go on.
+function _levelMapTimelines(map, { root, els, modEls, warn }) {
+    const info = el => els.get(el) || (modEls.has(el) ? { kind: 'modifier', entry: modEls.get(el) } : null);
+    const timedKind = el => {
+        const i = info(el);
+        if (!i) return null;
+        if (i.kind === 'frames') return i.entry.frames.length ? 'frames' : null;
+        if (i.kind === 'effect') return i.entry.effect;
+        if (i.kind === 'item') return 'item';
+        if (i.kind === 'modifier' && i.entry.word === 'spawn') return 'spawn';
+        return null;
+    };
+    const ancestor = (el, test) => {
+        for (let node = el.parentElement; node && node !== root; node = node.parentElement) if (test(node)) return node;
+        return null;
+    };
+    const containers = new Map();   // element -> { kind: 'door' | 'trigger', entry, ... }
+    const containerOf = el => {
+        const node = ancestor(el, n => containers.has(n));
+        return node ? containers.get(node) : null;
+    };
+
+    // Doors, then triggers: an OBJECT- holding triggered().
+    for (const [el, i] of els) if (i.kind === 'enterable' && i.entry.animated) containers.set(el, { kind: 'door', entry: i.entry, el });
+    for (const [el, m] of modEls) {
+        if (m.word !== 'triggered') continue;
+        const objectEl = ancestor(el, n => els.get(n)?.kind === 'object');
+        if (!objectEl) {
+            warn(`${m.name} is not inside an OBJECT- layer, so it makes nothing a trigger`);
+            continue;
+        }
+        const object = els.get(objectEl).entry;
+        if (containers.has(objectEl)) {
+            warn(`${m.name}: ${object.id} already has a triggered() (${containers.get(objectEl).triggered.name}), which is used`);
+            continue;
+        }
+        m.owner = object.id;
+        containers.set(objectEl, { kind: 'trigger', entry: object, el: objectEl, triggered: m });
+    }
+    // What a door or trigger is opened by, and how it plays.
+    for (const [el, m] of modEls) {
+        if (m.word !== 'require' && m.word !== 'type') continue;
+        const owner = containerOf(el);
+        if (m.word === 'require' && owner?.kind !== 'door') {
+            warn(`${m.name} is not inside an ENTERABLE(animate)- or RESTRICTED(animate)- layer, so it opens nothing`);
+            continue;
+        }
+        if (!owner) {
+            warn(`${m.name} is not inside an animated door or a trigger, so it does nothing`);
+            continue;
+        }
+        const key = m.word === 'require' ? 'require' : 'type';
+        if (owner[key]) {
+            warn(`${m.name}: ${owner.entry.id} already has a ${m.word}() (${owner[`${key}Name`]}), which is used`);
+            continue;
+        }
+        owner[key] = m.word === 'require' ? m.args : m.args.type;
+        owner[`${key}Name`] = m.name;
+        m.owner = owner.entry.id;
+    }
+
+    // delay(), duration() and mode(): for the timed layer below each.
+    const timing = new Map();   // timed element -> { delay, duration, mode, names }
+    const idOf = el => (el.getAttribute('id') || '').trim();
+    for (const [el, m] of modEls) {
+        if (!['delay', 'duration', 'mode'].includes(m.word)) continue;
+        let target = null;
+        for (let sib = el.previousElementSibling; sib && !target; sib = sib.previousElementSibling) if (timedKind(sib)) target = sib;
+        if (!target) {
+            warn(`${m.name} has no timed layer below it at its level (ANIMATE- frames, an ANIMATE.<effect>, `
+               + 'spawn(), or an INVENTORY- in a trigger), so it does nothing');
+            continue;
+        }
+        const t = timing.get(target) || { names: {} };
+        // Modifiers are met in document order, so the first for a layer is
+        // the one nearest above it.
+        if (t[m.word] !== undefined) {
+            warn(`${m.name} and ${t.names[m.word]} are both above ${idOf(target)}; ${t.names[m.word]}, the nearer, is used`);
+            continue;
+        }
+        t[m.word] = m.word === 'mode' ? m.args.mode : m.args.seconds;
+        t.names[m.word] = m.name;
+        timing.set(target, t);
+        m.target = idOf(target);
+    }
+
+    // Every timed layer's own timing, its arguments first.
+    const fps = typeof CFG !== 'undefined' && CFG.levelAnimateFPS > 0 ? CFG.levelAnimateFPS : 6;
+    for (const el of [...els.keys(), ...modEls.keys()]) {
+        const kind = timedKind(el);
+        if (!kind) continue;
+        const entry = info(el).entry;
+        const t = timing.get(el) || {};
+        const own = entry.args || {};
+        const mode = t.mode ?? null;
+        let duration = null;
+        if (kind === 'scale' || kind === 'zoom') duration = own.duration ?? t.duration ?? null;
+        else if (kind === 'frames') duration = t.duration ?? (mode === 'sequence' ? entry.frames.length / fps : null);
+        else duration = t.duration ?? null;
+        entry.timing = { delay: (kind === 'scale' || kind === 'zoom' ? own.delay : null) ?? t.delay ?? 0, duration, mode };
+        if (kind === 'frames') entry.mode = mode;
+        if ((kind === 'scale' || kind === 'zoom') && !(duration > 0)) {
+            warn(`${_levelMapLayerName(el)}: needs a duration, such as duration: 1 in its name or a duration(1) `
+               + 'just above it, so it does nothing');
+            entry.inactive = true;
+        }
+        const owner = containerOf(el);
+        if (owner && (kind !== 'item' || owner.kind === 'trigger')) entry.container = { kind: owner.kind, id: owner.entry.id };
+    }
+
+    // A zoom plays in a cut-scene, or as an animated door's way in.
+    for (const [el, i] of els) {
+        if (i.kind !== 'effect' || i.entry.effect !== 'zoom') continue;
+        const owner = containerOf(el);
+        const type = owner?.type || 'level';
+        if (!owner || (owner.kind === 'trigger' && type !== 'cut-scene')) {
+            warn(`${_levelMapLayerName(el)}: a zoom plays in a cut-scene (type(cut-scene)) or as an animated door's way in; `
+               + 'here it would zoom the play view, which is planned, so it does nothing');
+            i.entry.inactive = true;
+        }
+    }
+
+    // Each door's and trigger's timeline.
+    for (const owner of containers.values()) {
+        const found = [];
+        const walk = parent => {
+            for (const child of Array.from(parent.children).reverse()) {
+                if (containers.has(child)) continue;   // a door or trigger inside plays its own
+                const kind = timedKind(child);
+                if (kind && (kind !== 'item' || owner.kind === 'trigger')) found.push({ el: child, kind });
+                walk(child);
+            }
+        };
+        walk(owner.el);
+        let cursor = 0;
+        owner.timeline = found.map(({ el, kind }) => {
+            const entry = info(el).entry;
+            const start = cursor + (entry.timing?.delay || 0);
+            const lasts = entry.inactive ? 0 : (kind === 'scale' || kind === 'zoom' || kind === 'frames') ? (entry.timing?.duration || 0) : 0;
+            cursor = start + lasts;
+            const name = kind === 'spawn' ? `${entry.args.type}, ${entry.args.name}`
+                       : kind === 'frames' ? entry.assetName : entry.name || entry.id;
+            return { id: entry.id, kind, name,
+                     start: +start.toFixed(3), duration: +lasts.toFixed(3), end: +cursor.toFixed(3),
+                     mode: entry.timing?.mode || null };
+        });
+        owner.length = +cursor.toFixed(3);
+    }
+
+    // Doors: kept for _levelMapAnimatedDoor, which runs once every enterable is in.
+    for (const owner of containers.values()) {
+        if (owner.kind !== 'door') continue;
+        owner.entry.door = { require: owner.require || null, type: owner.type || 'level',
+                             timeline: owner.timeline, length: owner.length };
+    }
+
+    // Triggers.
+    const names = _levelMapWhoNames(map);
+    const triggerNamed = new Map();
+    for (const owner of containers.values()) {
+        if (owner.kind !== 'trigger') continue;
+        const object = owner.entry;
+        const { who, outcome } = owner.triggered.args;
+        const trigger = {
+            id: object.id, name: object.name, who, outcome, type: owner.type || 'level',
+            timeline: owner.timeline, length: owner.length, box: object.box, world: object.world,
+            contents: owner.timeline.map(step => step.id),
+        };
+        map.triggers.push(trigger);
+        object.trigger = trigger;
+        if (!trigger.timeline.length) {
+            warn(`${object.id} is a trigger with nothing timed in it (ANIMATE- frames, an ANIMATE.<effect>, spawn() or an INVENTORY-), so firing it does nothing`);
+        }
+        if (!names.has(who.toLowerCase())) {
+            warn(`${owner.triggered.name}: ${who} is nobody this level has: no character in config/npc-assets.json and no `
+               + `OBJECT-, BREAKABLE-, ENTERABLE-, RESTRICTED- or INVENTORY- name here${_levelMapDidYouMean(who, [...names.values()])}`);
+        }
+        const plain = object.name.replace(/-\d+$/, '');
+        if (triggerNamed.has(plain)) warn(`${triggerNamed.get(plain)} and ${object.id} are both trigger "${plain}"; trigger:${plain} cannot tell them apart`);
+        else triggerNamed.set(plain, object.id);
+    }
+
+    // spawn() layers.
+    for (const [el, m] of modEls) {
+        if (m.word !== 'spawn') continue;
+        const owner = containerOf(el);
+        map.spawns.push({ id: m.id, type: m.args.type, name: m.args.name, box: m.box, world: m.world,
+                          trigger: owner?.kind === 'trigger' ? owner.entry.name : null });
+    }
+}
+
+// _levelMapWhoNames - who a triggered() can name, lower case to as written:
+// the characters in config/npc-assets.json, and this map's OBJECT-,
+// BREAKABLE-, ENTERABLE-, RESTRICTED- and INVENTORY- names.
+function _levelMapWhoNames(map) {
+    const names = new Map();
+    for (const entry of Object.values(_levelMapNpcCatalog() || {})) names.set(entry.name.toLowerCase(), entry.name);
+    for (const entry of [...map.objects, ...map.breakables, ...map.enterables, ...map.items]) {
+        names.set(entry.name.toLowerCase(), entry.name);
+        names.set(entry.name.replace(/-\d+$/, '').toLowerCase(), entry.name.replace(/-\d+$/, ''));
+    }
+    return names;
+}
+
+// ── Any layer's place ─────────────────────────────────────────────────────────
+// levelMapLayerBox - where any layer of a scene's art is, in world px, found by
+// layer path as a design names a layer it moves ("door-secretary"): measured
+// from the art the first time it is asked, and kept on the map. Null when
+// there is no such layer, or nothing of it to measure.
+function levelMapLayerBox(scene, path) {
+    const map = scene?.map;
+    if (!map || !scene.path) return null;
+    if (!map.layerBoxes) map.layerBoxes = new Map();
+    const key = levelMapLayerPath(path);
+    if (map.layerBoxes.has(key)) return map.layerBoxes.get(key);
+    let world = null;
+    const text = typeof loadSvgText === 'function' ? loadSvgText(scene.path) : null;
+    const mount = text ? _levelMapMount(text) : null;
+    if (mount) {
+        try {
+            const el = _levelMapArtMatches(mount.root, key)[0];
+            const box = el ? _levelMapBox(el, mount.vb) : null;
+            world = box ? _levelMapWorld(box, mount.vb, scene.worldWidth, scene.worldHeight) : null;
+        } finally {
+            mount.unmount();
+        }
+    }
+    map.layerBoxes.set(key, world);
+    return world;
+}
+
+// ── spawn() layers across a level ─────────────────────────────────────────────
+// levelMapNamesIn - what an SVG's layer names say, read from its text alone,
+// nothing measured: its spawn() layers, as [{ id, type, name }], and the names
+// of its enterables.
+function levelMapNamesIn(svgText) {
+    const spawns = [];
+    const enterables = new Set();
+    const names = new Set();
+    const seen = new Set();
+    for (const tag of String(svgText || '').matchAll(/<[A-Za-z]+\b[^>]*?\bid="([^"]*)"[^>]*>/g)) {
+        const id = tag[1];
+        const dataName = (/\bdata-name="([^"]*)"/.exec(tag[0])?.[1] || '').trim();
+        names.add(id.trim());
+        if (dataName) names.add(dataName);
+        const rule = levelMapNameRule(dataName || id, id);
+        if (rule?.kind === 'modifier' && rule.word === 'spawn') {
+            const words = rule.text.split(/[\s,;]+/).filter(Boolean);
+            if (words.length >= 2 && !seen.has(id)) {
+                seen.add(id);
+                spawns.push({ id, type: words[0].toLowerCase(), name: words[1] });
+            }
+            continue;
+        }
+        const found = rule ? null : levelMapRule(id);
+        if (found?.kind === 'enterable') enterables.add(found.name);
+    }
+    return { spawns, enterables: [...enterables], names: [...names] };
+}
+
+// levelMapInteriors - every interior a level's doors lead to, and theirs, as
+// Map(name -> { path, names, spawns }), read by name only, as the runtime
+// would find them (levelMapInteriorPaths).
+function levelMapInteriors(map) {
+    const out = new Map();
+    if (!map) return out;
+    const seen = new Set();
+    const walk = (names, levelDir, depth) => {
+        if (depth > 4) return;
+        for (const name of names) {
+            const path = levelMapInteriorPaths(name, { levelDir, levelRoot: map.levelRoot, enterables: map.enterablesGiven })
+                .find(candidate => _levelMapReadSvg(candidate) !== null);
+            if (!path || seen.has(path)) continue;
+            seen.add(path);
+            const found = levelMapNamesIn(_levelMapReadSvg(path));
+            if (!out.has(name)) out.set(name, { path, names: found.names, spawns: found.spawns });
+            walk(found.enterables, `${levelDir}enterables/`, depth + 1);
+        }
+    };
+    walk(map.enterables.map(entry => entry.name), map.levelDir || '', 1);
+    return out;
+}
+
+// levelMapLevelSpawns - every spawn() layer of a level, as [{ type, name,
+// scene }]: its own map's (scene null), and those in every interior its doors
+// lead to and theirs, found as the runtime finds them (levelMapInteriorPaths)
+// and read by name only. What the level design's checks read: an interior's
+// own map is built only when its door is first used.
+function levelMapLevelSpawns(map) {
+    const out = (map?.spawns || []).map(spawn => ({ type: spawn.type, name: spawn.name, scene: null }));
+    for (const [name, inside] of levelMapInteriors(map)) {
+        out.push(...inside.spawns.map(spawn => ({ type: spawn.type, name: spawn.name, scene: name })));
+    }
+    return out;
+}
+
+// ── Animated doors ────────────────────────────────────────────────────────────
+// levelMapInteriorPaths - where an enterable's interior may be, in the order
+// they are tried: the SANDBOX TEST's "enterables" entry (from the level's own
+// folder, or from the repository's root when it starts with assets/ or
+// config/), then <name>.svg and its camelCase name in the scene's
+// enterables/ folder.
+function levelMapInteriorPaths(name, { levelDir = '', levelRoot = null, enterables = null } = {}) {
+    const tried = [];
+    const configured = enterables?.[name];
+    if (typeof configured === 'string' && configured.trim()) {
+        const path = configured.trim();
+        tried.push(/^(assets|config)\//.test(path) ? path : (levelRoot ?? levelDir) + path);
+    }
+    if (name) {
+        tried.push(`${levelDir}enterables/${name}.svg`);
+        const camel = typeof _levelCamelName === 'function' ? _levelCamelName(name) : name;
+        if (camel !== name) tried.push(`${levelDir}enterables/${camel}.svg`);
+    }
+    return tried;
+}
+
+// _levelMapAnimatedDoor - an animated door's way in: its own box, a hotspot
+// as an ENTER- door is, opened as its require() says (the interact key at
+// it, or walking into it, Up, carrying the item). One with no require(), or
+// leading to no interior, says so.
+function _levelMapAnimatedDoor(map, enterable, { levelDir, levelRoot, enterables, warn }) {
+    const door = enterable.door || { require: null, type: 'level', timeline: [], length: 0 };
+    enterable.door = door;
+    if (map.hotspots.some(hotspot => hotspot.enterable === enterable.name)) {
+        warn(`${enterable.id} is an animated door, so its own box is the way in; the ENTER- inside it is not used`);
+        map.hotspots = map.hotspots.filter(hotspot => hotspot.enterable !== enterable.name);
+    }
+    if (!door.require) {
+        warn(`${enterable.id} has no require() inside it, so it cannot be entered; add require(keypress), `
+           + 'require(inventory-item: <item>) or both');
+        return;
+    }
+    const tried = levelMapInteriorPaths(enterable.name, { levelDir, levelRoot, enterables });
+    if (!tried.some(path => _levelMapReadSvg(path) !== null)) warn(`${enterable.id} leads nowhere: no interior at ${tried.join(' or ')}`);
+    map.hotspots.push({
+        id: enterable.id, type: 'building', box: enterable.box, world: enterable.world,
+        enterable: enterable.name, restricted: enterable.restricted,
+        push: door.require.item && !door.require.keypress ? 'up' : null,
+        animated: true, door,
+    });
 }
 
 // _levelMapNpcFieldsShared - a character or type named by two areas stands in

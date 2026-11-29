@@ -265,6 +265,7 @@ const _DEBUG_FOCUS_ROWS = {
         { key:'jumpSpeed',            label:'Jump Speed',         min:100, max:1200, step:10   },
         { key:'gravity',              label:'Gravity',            min:100, max:2500, step:10   },
         { key:'playerAirControl',     label:'Air Control',        min:0.1, max:1.5,  step:0.05 },
+        { key:'playerAccel',          label:'Accel Time (s)',     min:0,   max:0.5,  step:0.05 },
         { section: 'PLAYER ANIMATION' },
         { key:'playerWalkFPS',        label:'Walk FPS',           min:1,   max:20,   step:1    },
         { key:'playerRunFPS',         label:'Run FPS',            min:1,   max:30,   step:1    },
@@ -300,11 +301,26 @@ const _DEBUG_FOCUS_ROWS = {
         { section: 'PLAYER DEFEAT' },
         { key:'playerDefeatTime',     label:'Defeat Anim (s)',    min:0.1, max:3,    step:0.05 },
         { key:'playerDefeatHoldTime', label:'Defeat Hold (s)',    min:0,   max:5,    step:0.1  },
-        { section: 'STAMINA (run-kick)' },
-        { key:'staminaDuration',      label:'Stamina Delay (s)',  min:0,   max:6,    step:0.1  },
-        { key:'staminaRecharge',      label:'Recharge Time (s)',  min:0.2, max:15,   step:0.1  },
-        { key:'staminaLimitMode',     label:'Limit Mode (0/1/2)', min:0,   max:2,    step:1    },
-        { key:'staminaLimitCount',    label:'Recharges Allowed',  min:0,   max:50,   step:1    },
+        { section: 'POWER CHARGE (run-kick)' },
+        { key:'powerDelay',           label:'Power Delay (s)',    min:0,   max:6,    step:0.1  },
+        { key:'powerRecharge',        label:'Recharge Time (s)',  min:0.2, max:15,   step:0.1  },
+        { key:'powerLimitMode',       label:'Limit Mode (0/1/2)', min:0,   max:2,    step:1    },
+        { key:'powerLimitCount',      label:'Recharges Allowed',  min:0,   max:50,   step:1    },
+        { section: 'STAMINA (the STA meter)' },
+        { key:'staminaOn',            label:'Stamina On',         toggle: true },
+        { key:'staminaAttack',        label:'Attacks Cost',       toggle: true },
+        { key:'staminaAttackCost',    label:'Attack Cost',        min:0,   max:100,  step:1    },
+        { key:'staminaRun',           label:'Running Costs',      toggle: true },
+        { key:'staminaRunCost',       label:'Run Cost / s',       min:0,   max:100,  step:1    },
+        { key:'staminaJump',          label:'Jumps Cost',         toggle: true },
+        { key:'staminaJumpCost',      label:'Jump Cost',          min:0,   max:100,  step:1    },
+        { key:'staminaRefill',        label:'Refill Time (s)',    min:0.5, max:10,   step:0.1  },
+        { key:'staminaEmptyNoAttack', label:'Empty: No Attacks',  toggle: true },
+        { key:'staminaEmptyNoRun',    label:'Empty: No Running',  toggle: true },
+        { key:'staminaEmptyNoJump',   label:'Empty: No Jumps',    toggle: true },
+        { key:'staminaEmptyDamage',   label:'Empty: More Damage', toggle: true },
+        { key:'staminaEmptyDamageX',  label:'Damage Times',       min:1,   max:10,   step:0.5  },
+        { key:'staminaImprove',       label:'Better Each Level',  toggle: true },
         { section: 'CHARACTER COLLISION' },
         { key:'enemyBlockDepthExpand',label:'Body Depth Band',    min:0,   max:40,   step:1    },
     ],
@@ -385,6 +401,8 @@ const _DEBUG_FOCUS_ROWS = {
         { key:'levelRotateCycle',     label:'Swing Cycle (s)',    min:0.4, max:10,  step:0.1  },
         { section: 'FRIENDLY AND NEUTRAL CHARACTERS' },
         { key:'npcIdleFPS',           label:'Idle FPS',           min:1,   max:12,  step:1    },
+        { key:'npcRunFPS',            label:'Run FPS',            min:1,   max:24,  step:1    },
+        { key:'npcShockTime',         label:'Shocked (s)',        min:0,   max:3,   step:0.1  },
         { key:'npcWalkFPS',           label:'Walk FPS',           min:1,   max:20,  step:1    },
         { key:'npcTalkReach',         label:'Talk Reach (px)',    min:20,  max:240, step:5    },
         { key:'npcTalkDepth',         label:'Talk Depth (px)',    min:8,   max:120, step:2    },
@@ -445,6 +463,11 @@ function _renderFocusContent(mode) {
     let html = '';
     for (const r of rows) {
         if (r.section) { html += `<div class="dbg-section">${r.section}</div>`; continue; }
+        // An on/off value is a checkbox, as the right panel's toggles are.
+        if (r.toggle) {
+            html += `<label class="dbg-toggle"><input type="checkbox" class="dbg-focus-toggle" data-key="${r.key}"${CFG[r.key] ? ' checked' : ''}> ${r.label}</label>`;
+            continue;
+        }
         const v = CFG[r.key];
         html += `<div class="dbg-row">
             <span class="dbg-label">${r.label}</span>
@@ -465,6 +488,9 @@ function _renderFocusContent(mode) {
     html += '<div class="dbg-status" id="dbg-focus-reset-status"></div>';
     container.innerHTML = html;
 
+    container.querySelectorAll('.dbg-focus-toggle').forEach(box => {
+        box.addEventListener('change', () => { CFG[box.dataset.key] = box.checked; });
+    });
     container.querySelectorAll('.dbg-focus-slider').forEach(slider => {
         slider.addEventListener('input', () => {
             const k = slider.dataset.key;

@@ -155,8 +155,11 @@ const WORLD_ITEM_GLINT = 2;      // seconds between glints
 const WORLD_ITEM_GLINT_TIME = 0.35;
 
 class WorldItem {
-    constructor({ item, x, y, id = null, box = null, sprite = null, spriteWorld = null, dropped = false }) {
+    // waiting: an item in a trigger (js/level/level-map.js, Triggers), not
+    // there until the trigger reaches it.
+    constructor({ item, x, y, id = null, box = null, sprite = null, spriteWorld = null, dropped = false, waiting = false }) {
         this.item  = item;
+        this.waiting = waiting;
         this.x     = x;
         this.y     = y;
         this.id    = id || `dropped ${item}`;
@@ -172,7 +175,7 @@ class WorldItem {
     update(dt) { this.t += dt; }
 
     draw() {
-        if (this.taken) return;
+        if (this.taken || this.waiting) return;
         if (this.sprite && this.spriteWorld) {
             const r = this.spriteWorld;
             if (this.sprite.naturalWidth) ctx.drawImage(this.sprite, r.x - cam.x, r.y, r.w, r.h);

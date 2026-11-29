@@ -381,6 +381,40 @@
         { "label": "Walk back out", "event": "exit:bad-bar" }
       ]
     },
+    "design-13-office": {
+      "label": "Design step 13: the office, its secretary and the alarm",
+      "level": "assets/levels/theStreets/",
+      "scene": "level-theStreets.svg",
+      "design": "config/debug/designs/13-office.json",
+      "items": "config/debug/items.json",
+      "sectionWidth": 800,
+      "worldHeight": 600,
+      "spawn": { "minX": 60, "maxX": 220 },
+      "panels": { "debug": true, "checklist": true },
+      "cfg": { "showHitboxes": true },
+      "levelMap": {
+        "enabled": true,
+        "animate": {
+          "default": { "mode": "loop", "fps": 6 },
+          "sign-badBar": { "mode": "yoyo", "fps": 6 }
+        }
+      },
+      "enterables": {
+        "bad-bar": "enterables/badBar.svg"
+      },
+      "checklist": [
+        { "label": "Walk into the office: the warehouse is open from the start", "event": "enter:import-export-warehouse" },
+        { "label": "Talk to the secretary across her desk (E: TALK)", "event": "talk:office-staff" },
+        { "label": "RESTART, then ask in order (boss, sent, key): she fetches the key", "event": "pass:office-staff" },
+        { "label": "She hands over the key", "event": "take:key" },
+        { "label": "RESTART, then ask out of order: she runs out the private door", "event": "fail:office-staff" },
+        { "label": "The alarm goes off: the trigger fires", "event": "trigger:trigger" },
+        { "label": "A set of 2 or 3 comes out of the private door", "event": "spawn:infiniteSet" },
+        { "label": "Beat a set: another comes", "event": "defeated:infiniteSet" },
+        { "label": "Go through the double doors onto the warehouse floor (E)", "event": "enter:warehouse" },
+        { "label": "Walk back out into the office", "event": "exit:warehouse" }
+      ]
+    },
     "level-design": {
       "label": "Level design: gate breach (config/levels/theStreets)",
       "level": "assets/levels/theStreets/",
@@ -413,7 +447,10 @@
         { "label": "Design moves to \"enemy-defeat\"", "event": "state:enemy-defeat" },
         { "label": "Nobody left: the warehouse unlocks", "event": "unlock:import-export-warehouse" },
         { "label": "Enter the warehouse", "event": "enter:import-export-warehouse" },
-        { "label": "Take the key (second screen, E: CHECK)", "event": "take:key" },
+        { "label": "Talk to the secretary behind the desk (E: TALK)", "event": "talk:office-staff" },
+        { "label": "Ask her boss, sent, key, in that order: she runs off for the key", "event": "pass:office-staff" },
+        { "label": "She comes back and hands it over", "event": "take:key" },
+        { "label": "Through the double doors (E): the cut-scene, then the warehouse floor", "event": "enter:warehouse" },
         { "label": "Walk out with the key: the response crew closes in to fight", "event": "state:response-fights" },
         { "label": "Or walk out without it: they come, look, and run off", "event": "state:response-flees" },
         { "label": "The response crew comes in from both edges", "event": "spawn:response-crew" },

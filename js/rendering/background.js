@@ -171,7 +171,17 @@ function drawLevelAnimations(stageData) {
     if (!animations.length) return;
     const t = performance.now() / 1000;
     const offsetX = cam.x * (scene.parallax ?? 1);
-    for (const anim of animations) anim.draw(t, levelAnimSettings(stageData, anim), offsetX);
+    const runtime = typeof levelRuntime !== 'undefined' && levelRuntime ? levelRuntime : null;
+    for (const anim of animations) {
+        // Frames in a trigger or an animated door wait, unseen, until it
+        // plays them; a sequence then plays from that moment.
+        if (anim.container) {
+            const since = runtime ? runtime.containerTime(anim.container, anim.id, scene) : null;
+            if (since === null) continue;
+            anim.startT = t - since;
+        }
+        anim.draw(t, levelAnimSettings(stageData, anim), offsetX);
+    }
 }
 
 // drawLevelLayers - the layers a level design moves, slab by slab, straight
@@ -185,10 +195,15 @@ function drawLevelLayers(stageData) {
     if (!slabs.length) return;
     const offsets = typeof levelRuntime !== 'undefined' && levelRuntime ? levelRuntime.layerOffsets(scene) : null;
     const offsetX = cam.x * (scene.parallax ?? 1);
+    const runtime = typeof levelRuntime !== 'undefined' && levelRuntime ? levelRuntime : null;
     const clock = {
         t: performance.now() / 1000,
         still: levelEffectReducedMotion(),
         settings: effect => levelEffectSettings(stageData, effect),
+        // How long each effect has been playing (a door's when the door is
+        // used), null while it waits at rest.
+        timeOf: effect => (runtime ? runtime.effectTime(effect, scene)
+                                   : effect.container || effect.effect === 'scale' ? null : performance.now() / 1000),
     };
     for (const slab of slabs) slab.draw(offsets, offsetX, clock);
 }

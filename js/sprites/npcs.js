@@ -2,8 +2,9 @@
 //
 // Characters who do not fight, such as a bartender or a bar's regulars, are
 // configured in config/npc-assets.json in the shape of config/enemy-assets.json:
-// a type (friendly or neutral), a walking speed, a hit box, and idle and walk
-// animations. Their art is in assets/characters/<type>/, named for the
+// a type (friendly or neutral), a walking speed (and a running one), a hit
+// box, and idle and walk animations, with run and shocked for a character who
+// can be startled into running off. Their art is in assets/characters/<type>/, named for the
 // character as an enemy's is: BarGirl.svg, BarGirl_walk_1.svg, ...
 //
 // They are built by the enemy loader (_buildEnemyChar in js/sprites/enemies.js),
@@ -23,8 +24,11 @@
 
 const NPC_ASSET_PATH = 'config/npc-assets.json';
 const NPC_TYPES = ['friendly', 'neutral'];
-const NPC_ASSET_KEYS = ['type', 'speed', 'size', 'animations'];
-const NPC_ANIM_STATES = ['idle', 'walk'];
+const NPC_ASSET_KEYS = ['type', 'speed', 'runSpeed', 'size', 'animations'];
+const NPC_ANIM_STATES = ['idle', 'walk', 'run', 'shocked'];
+
+// A character with no runSpeed of its own runs this many times its walk.
+const NPC_RUN_FACTOR = 2.5;
 
 // What the config says that will not work as written, said once on load.
 const NPC_ASSET_WARNINGS = [];
@@ -66,6 +70,9 @@ function _npcCheckEntry(name, entry, warn) {
     if (entry.speed !== undefined && !(Number.isFinite(entry.speed) && entry.speed > 0)) {
         warn(`${name}: "speed" should be px a second, more than 0`);
     }
+    if (entry.runSpeed !== undefined && !(Number.isFinite(entry.runSpeed) && entry.runSpeed > 0)) {
+        warn(`${name}: "runSpeed" should be px a second, more than 0`);
+    }
     for (const state of Object.keys(entry.animations || {})) {
         if (!NPC_ANIM_STATES.includes(state)) warn(`${name}: animation "${state}" is never played (${NPC_ANIM_STATES.join(', ')})`);
     }
@@ -77,7 +84,8 @@ function _npcFileBase(name, type) {
 }
 
 // NPC_DEFS - every character, keyed in lower case like ENEMY_DEFS:
-// { img, type, w, h, spd, base }, img the art name and base its file base.
+// { img, type, w, h, spd, runSpd, base }, img the art name and base its file
+// base.
 const NPC_DEFS = (() => {
     const warn = text => NPC_ASSET_WARNINGS.push(text);
     const defaults = NPC_ASSET_CONFIG.defaults;
@@ -96,9 +104,10 @@ const NPC_DEFS = (() => {
             warn(`${name} is an enemy's art name too; the two would share one set of sprites`);
         }
         const [w, h] = _npcSize(entry.size) || size;
+        const spd = Number.isFinite(entry.speed) && entry.speed > 0 ? entry.speed : speed;
         defs[name.toLowerCase()] = {
-            img: name, type: entry.type, w, h,
-            spd: Number.isFinite(entry.speed) && entry.speed > 0 ? entry.speed : speed,
+            img: name, type: entry.type, w, h, spd,
+            runSpd: Number.isFinite(entry.runSpeed) && entry.runSpeed > 0 ? entry.runSpeed : spd * NPC_RUN_FACTOR,
             base: _npcFileBase(name, entry.type),
         };
     }

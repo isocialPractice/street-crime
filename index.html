@@ -26,10 +26,13 @@
                 <button class="title-btn" id="btn-sandbox">&#9874; SANDBOX TEST</button>
             </div>
             <div class="title-list hidden" id="title-list-settings">
+                <button class="title-btn" id="btn-set-controls">CONTROLS &#9654;</button>
                 <button class="title-btn" id="btn-set-difficulty">DIFFICULTY
                     <span class="title-value">&#9664; <span data-setting="difficulty">NORMAL</span> &#9654;</span></button>
                 <button class="title-btn" id="btn-settings-back">&#9664; BACK</button>
             </div>
+            <!-- CONTROLS, KEYS and MOVEMENT, built by js/ui/controls-menu.js. -->
+            <div class="controls-lists" id="title-controls-lists"></div>
             <div class="title-list hidden" id="title-list-debug">
                 <button class="title-btn" id="btn-debug">&#9881; DEBUG MODE</button>
                 <button class="title-btn" id="btn-debug-level">&#9635; DEBUG LEVEL</button>
@@ -64,15 +67,27 @@
                 </div>
             </div>
 
-            <!-- Right HUD: health bar -->
+            <!-- Right HUD: health, then the power charge (the running kick's
+                 gauge) and the stamina meter under it -->
             <div id="hud-right">
-                <span class="hud-label">HP</span>
-                <div id="health-bar">
-                    <div id="health-fill"></div>
+                <div class="hud-row">
+                    <span class="hud-label">HP</span>
+                    <div id="health-bar">
+                        <div id="health-fill"></div>
+                    </div>
                 </div>
-                <span class="hud-label" id="stamina-label">SP</span>
-                <div id="stamina-bar">
-                    <div id="stamina-fill"></div>
+                <div class="hud-row">
+                    <span class="hud-label" id="power-label">PWR</span>
+                    <div id="power-bar">
+                        <div id="power-fill"></div>
+                    </div>
+                    <span class="hud-group" id="stamina-group">
+                        <span class="hud-label" id="stamina-label">STA</span>
+                        <span id="stamina-bar" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100">
+                            <span id="stamina-fill"></span>
+                            <span id="stamina-empty">EMPTY</span>
+                        </span>
+                    </span>
                 </div>
             </div>
 
@@ -91,7 +106,7 @@
                 <p  id="overlay-prompt" class="blink">PRESS ENTER</p>
             </div>
 
-            <!-- Pause button (top-right, below HP bar) -->
+            <!-- Pause button (top-right, below the HUD bars) -->
             <button id="pause-btn" class="hidden">&#9646;&#9646;</button>
 
             <!-- Pause overlay -->
@@ -108,11 +123,13 @@
                     <button class="title-btn" id="pbtn-exit">&#10006; EXIT</button>
                 </div>
                 <div class="title-list hidden" id="pause-list-settings">
+                    <button class="title-btn" id="pbtn-set-controls">CONTROLS &#9654;</button>
                     <button class="title-btn" id="pbtn-set-difficulty">DIFFICULTY
                         <span class="title-value">&#9664; <span data-setting="difficulty">NORMAL</span> &#9654;</span></button>
                     <p class="pause-note">A change applies from the next run.</p>
                     <button class="title-btn" id="pbtn-settings-back">&#9664; BACK</button>
                 </div>
+                <div class="controls-lists" id="pause-controls-lists"></div>
                 <div class="title-list hidden" id="pause-list-debug">
                     <button class="title-btn" id="pbtn-debug">&#9881; DEBUG MODE</button>
                     <button class="title-btn" id="pbtn-debug-level">&#9635; DEBUG LEVEL</button>
@@ -124,17 +141,12 @@
                     <button class="title-btn" id="pbtn-no">NO</button>
                     <button class="title-btn" id="pbtn-yes">YES</button>
                 </div>
-                <p class="pause-hint">P: RESUME &nbsp; ESC: BACK</p>
+                <p class="pause-hint"><span data-key="pause">P</span>: RESUME &nbsp; ESC: BACK</p>
             </div>
 
-            <!-- Controls hint (bottom-left, small) -->
-            <div id="controls-hint">
-                Move: ←↑↓→ / WASD &nbsp;|&nbsp; Run: SHIFT + direction &nbsp;|&nbsp;
-                Punch: J/Z &nbsp;|&nbsp; Kick: K/X &nbsp;|&nbsp; Jump: SPACE &nbsp;|&nbsp;
-                Block: hold C &nbsp;|&nbsp;
-                Run-Kick: SHIFT + dir + K/X (uses SP) &nbsp;|&nbsp;
-                Enter door / Talk: E &nbsp;|&nbsp; Items: I / TAB &nbsp;|&nbsp; Command: CTRL+I
-            </div>
+            <!-- Controls hint: the panel under the game frame. Its text is the
+                 keys in use, written by showControlsHint (js/core/input.js). -->
+            <div id="controls-hint"></div>
         </div>
     </div>
 
@@ -190,6 +202,7 @@
     <script src="js/ui/debug.js"></script>
     <script src="js/ui/sandbox.js"></script>
     <script src="js/ui/menu.js"></script>
+    <script src="js/ui/controls-menu.js"></script>
 
     <!-- ── Rendering: background draw, main scene draw, debug overlay ────────── -->
     <script src="js/rendering/background.js"></script>

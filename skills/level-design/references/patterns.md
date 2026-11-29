@@ -221,13 +221,52 @@ line).
 
 ### Rooms behind doors
 
-**Technique.** A building to walk into.
+**Technique.** A building to walk into, and rooms inside it.
 
 **Art.** `ENTERABLE-<name>` (open) or `RESTRICTED-<name>` (locked at first), holding an
 `ENTER-building` door; the interior is `enterables/<name>.svg` (or its camelCase name)
 in the level folder. Inside, the player leaves by an `ENTER-exit` door or the left
-edge. A design needs nothing for this; `enter:<name>` and `exit:<name>` are reported
-every time. **Built**; rooms inside rooms are **planned** (ROADMAP open decision 4).
+edge. An interior's own doors lead on the same way, one folder down: a gallery's
+vault door finds `enterables/enterables/vault.svg`, and the interior's frames are in
+`enterables/objects/`. Leaving goes back one room at a time.
+
+**Design.** Nothing: `enter:<name>` and `exit:<name>` are reported every time, for a
+room inside a room too (`exit:vault`, then `exit:gallery`). `--layers` lists each
+inner room under the one it opens from, and the matrix follows the player through.
+**Built.**
+
+### A door that plays
+
+**Technique.** Going through is a moment of its own: double doors swing, the view
+closes in, and the next room comes up (a short cut-scene).
+
+**Art.** `ENTERABLE(animate)-<name>` instead of `ENTERABLE-<name>`: its own box is the
+way in, and no `ENTER-` is needed. Inside it, empty layers (an empty group, or a rect
+with no fill) say how it plays, read top to bottom as the Layers panel shows them:
+
+```text
+ENTERABLE(animate)-vault
+  require(keypress)            the interact key opens it
+  type(cut-scene)              bars, the HUD away, nothing else moves; Esc skips
+  delay(0.5)
+  ANIMATE.scale(type: 1d, orientation: x, x: right, y: center, divider: 3, duration: 1)
+    delay(0.5)
+    duration(1)
+    ANIMATE.zoom(type: in, x: middle, y: center, percent: 150)
+      vault-door-right         the art that folds back, and where the view closes in
+```
+
+A modifier applies to the next timed layer below it; a name's own argument
+(`duration: 1`) wins over a `duration()` beside it. `require(inventory-item: <item>)`
+opens it to a player carrying the item instead, and both together need both.
+`type(level)` plays it in the play view, without bars.
+
+**Design.** Nothing: the door reports `enter:<name>` once the cut-scene is over, as any
+door does. `RESTRICTED(animate)-<name>` is the same, locked until its `REQUIRE-` or a
+`restricted` entry holds.
+
+**Second time.** It plays every time; its effects are back at rest, the door shut, when
+the player comes back out. **Built.**
 
 ## People: who comes, when, and how
 
@@ -395,6 +434,46 @@ still standing close in again with the health they had."
 **Second time.** Every hiding and coming out brings back whoever still stands. The
 street does not move while the player is inside, so nobody heals or leaves. **Built.**
 
+### Waves that never stop
+
+**Technique.** A room that keeps sending more: a set at a time, the next as the last of
+this one falls, for as long as the player stays.
+
+**Brief.** "Inside the corner shop, the night crew never stops: two or three at a
+time, a new set each time the last falls. Walking out lets them go; walking back in
+starts a fresh set."
+
+**Design.** `count` as `[min, max]` draws each set's size anew, both ends included.
+`"repeat": true` brings a new set when the last of one falls, after the group's
+`after`; a number is that many sets in all. With no `pool`, every ordinary enemy in
+the game can be drawn.
+
+<!-- checked -->
+```json
+{
+  "version": 1,
+  "start": "street",
+  "groups": {
+    "enemy": { "night-crew": { "pick": "random", "count": [2, 3], "repeat": true, "every": 0.6, "from": "edges" } }
+  },
+  "states": {
+    "street": { "svg": "loads", "next": [{ "on": "enter:corner-shop", "to": "night-crew" }] },
+    "night-crew": {
+      "svg": "none",
+      "spawn": [{ "group": "night-crew", "type": "enemy" }],
+      "next": [{ "on": "exit:corner-shop", "to": "street" }]
+    }
+  }
+}
+```
+
+**Second time.** Each set reports `spawn:night-crew` and `defeated:night-crew`, which
+are forgotten between sets, so a step on `defeated:` fires after the first set, not
+the last. `alive` counts only the members standing in the player's scene, never the
+ones still to come, so a lock that follows `alive = 0` opens again once the player is
+out. A `spawn(enemy, <group>)` layer in the art starts the same kind of group as its
+scene is entered (An alarm when it goes wrong). **Built.**
+
 ### A look and a run
 
 **Technique.** A scout who checks on you and leaves.
@@ -552,6 +631,102 @@ on `case:<name>`, or a `restricted` entry's `until`, does the rest.
 happens. The matrix lists the question as an action of its own (`ask clerk #1`), and
 what it sets. **Built.**
 
+### Ask the right way
+
+**Technique.** Someone who gives the player what they came for, but only when asked
+the right things in the right order; asked wrong, they run for help (an adventure
+game's password).
+
+**Brief.** "In the back room, the night clerk keeps the storeroom key. Asked for the
+owner, then told who sent the player, then asked for the key, in that order, she
+fetches it. Asked anything out of order, she runs out the back door and is gone for
+the run."
+
+**Art.** The back door is any layer of the clerk's own room, here `back-door`; she
+runs to its foot. A character who has `run` and `shocked` frames in
+`config/npc-assets.json` uses them; one without walks and idles.
+
+**Design.** Each question has a `name`; `sequence` lists them in the order to ask.
+The last needs no `reply`: `pass.reply` is said. `pass.fetch` is an item of the
+catalog: once the window closes she runs off the nearer edge of the view, waits
+`pass.wait` seconds, comes back and hands it over (`take:key`), then `pass:night-clerk`
+is reported. `fail.flee` is the layer she runs to; once she is through it,
+`fail:night-clerk`. Both are triggers for `next` and condition sources, as any
+`pass:` or `fail:` is. The fetched key opens the storeroom's `REQUIRE-item-key`.
+
+<!-- checked -->
+```json
+{
+  "version": 1,
+  "start": "street",
+  "restricted": { "back-room": { "until": "state:street" } },
+  "groups": {
+    "neutral": { "night-clerk": { "in": "back-room", "pool": ["SecretiveSecretary"], "then": "stand" } }
+  },
+  "talk": {
+    "night-clerk": {
+      "greet": "We are closed.",
+      "ask": [
+        { "name": "owner", "say": "I am here to see the owner.", "reply": "The owner sees nobody. Who sent you?" },
+        { "name": "sent", "say": "The night manager sent me.", "reply": "Did he. And what do you want?" },
+        { "name": "key", "say": "The storeroom key." }
+      ],
+      "sequence": ["owner", "sent", "key"],
+      "pass": { "reply": "Wait here.", "fetch": "key", "give": "Here. Be quick.", "after": "You have it. Go." },
+      "fail": { "reply": "You are not from here!", "flee": "back-door" },
+      "bye": { "say": "Never mind.", "reply": "Then go." }
+    }
+  },
+  "states": {
+    "street": { "svg": "loads", "spawn": [{ "group": "night-clerk" }] }
+  }
+}
+```
+
+**Second time.** One conversation holds the progress: `bye` before the last question
+forgets it, and nothing has failed. Once she has handed the key over she only says
+`pass.after`; once she has run she is gone until `"reset": "level"` brings her back,
+nothing passed or failed. While she runs she cannot be talked to. With no room in
+the player's pockets she says "Your hands are full." and keeps it until they talk
+again. The matrix lists asking in order and out of order as actions of their own
+(`ask night-clerk in order`). **Built.**
+
+### An alarm when it goes wrong
+
+**Technique.** One wrong move changes the room: a light pulses red and guards pour in,
+a set at a time.
+
+**Brief.** "If the night clerk runs, the back room's alarm pulses red and guards come
+through the back door, two or three at a time, a new set each time the last falls."
+
+**Art.** An `OBJECT-` holding `triggered(<who>, <pass or fail>)` is a trigger: what is in
+it waits, unseen and still, until that outcome has happened and the player is in its
+scene. `<who>` is a character's name or group, or a layer's name.
+
+```text
+OBJECT-alarm
+  triggered(night-clerk, fail)
+  mode(yoyo)
+  ANIMATE-alarm_back-room          frames alarm_back-room_0.svg ... _2.svg in objects/
+  spawn(enemy, back-room-guards)   an empty rect at the foot of back-door
+```
+
+An item inside a trigger (`INVENTORY-<item>`, or `spawn(item, <item>)`) is not there
+until it fires: a dropped key that only appears once she has run.
+
+**Design.** Only the group the `spawn()` names, under `groups`; the trigger runs it.
+
+<!-- not checked: a fragment of a design; the trigger and its spawn() are art the made-up street does not have -->
+```json
+"groups": {
+  "enemy": { "back-room-guards": { "pick": "random", "count": [2, 3], "repeat": true, "every": 0.6 } }
+}
+```
+
+**Second time.** A trigger fires once a run, reporting `trigger:alarm`, and stays fired:
+the alarm pulses whenever the player is in the room. Its sets stop when the player
+walks out and start afresh on the way back in. **Built.**
+
 ## Things: what the player can carry
 
 ### Something glints on the floor
@@ -628,6 +803,11 @@ storage between rooms is **planned** ("Item storage" in `TODO.md`).
 `ANIMATE.rotate(x: middle, y: top, direction: both, degrees: 30)` swings it 30 degrees
 either way about the top middle of its box (360 or more spins). Each reports
 `animate:<name>` once a whole cycle has played, `<name>` being the art inside.
+
+`ANIMATE.scale(...)` grows or shrinks a layer and holds it there (`mode(loop)` or
+`mode(yoyo)` beside it repeats it): inside an animated door as the door is used, inside
+a trigger as it fires, anywhere else as the scene is entered. It needs a `duration`,
+in its name or in a `duration()` above it.
 
 **Design.** Nothing: effects run on their own. A step can wait on their `animate:`
 report. **Built.**
@@ -709,5 +889,5 @@ Named so nobody builds art for them without knowing. Offer the nearest built pat
 | Weapons to pick up and hold | | Weapons, held and equipped |
 | Layers shown and hidden by the design | `animate-layers`, moving a layer out of view | `svg` actions that show and hide layers by path |
 | A trigger area that fires every time | `EVENT-` (once per run) | |
-| Rooms inside rooms | one interior per building | ROADMAP open decision 4 |
+| Zooming the play view (`ANIMATE.zoom` outside a door or a cut-scene) | a door that plays, `type(cut-scene)` | |
 | Points for doing things; a narrator's line when a state starts | | |

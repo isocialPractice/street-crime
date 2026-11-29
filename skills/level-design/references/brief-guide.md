@@ -49,6 +49,11 @@ What people say, and what it becomes. The patterns are in `patterns.md`.
 | "regulars who mill about", "people chatting" | a neutral group, `"then": "wander"`, and lines under `talk` |
 | "asking him about the door opens it" | a question's `set`, and a step or `until` on that case (A question that opens the way) |
 | "the lights flicker", "a lamp swings" | `ANIMATE.opacity(...)` or `ANIMATE.rotate(...)` layers in the art (Lights that blink, a lamp that swings) |
+| "a room further in", "a vault inside the gallery" | the interior's own `ENTERABLE-` door, its art one folder down (Rooms behind doors) |
+| "the doors swing open and the view closes in" | an `ENTERABLE(animate)-` door with `type(cut-scene)` and its timeline in the art (A door that plays) |
+| "she only helps if you ask the right way", "a password" | a conversation with `sequence`, and `pass` (what she fetches) and `fail` (where she runs) (Ask the right way) |
+| "if it goes wrong, the alarm goes off" | an `OBJECT-` trigger in the art with `triggered(<who>, fail)`, its frames and a `spawn()` (An alarm when it goes wrong) |
+| "they keep coming", "wave after wave" | a group with `count` `[min, max]` and `"repeat": true`, or a number of sets (Waves that never stop) |
 | "the gate is back" | `reset` with `break:<name>` (Story flags, and putting things back) |
 | "starts over" | `"reset": "level"`, with `"svg": "fade-out"` |
 | "every time" | the step in every state where it can happen |
@@ -64,7 +69,14 @@ fight, and what they say:
 - Shop staff: the clerk, behind the counter from the start, pacing; he comes over to
   a player who waits there. He answers two questions. He never fights.
 - Regulars: two, wandering the shop, now and then chatting. They say one of three lines.
+- Night clerk: behind her desk from the start, standing. Asked for the owner, who sent
+  the player, then the key, in that order, she fetches it; asked out of order, she
+  runs out the back door and is gone for the run.
 ```
+
+For someone asked in order, say both ways under **What happens** (one beat for asking
+right, one for asking wrong), and under **Again and again** what talking to her does
+after each.
 
 Talking is no beat unless a step waits on it: write what talking does once, after the
 beats, and only give it a beat when it moves the level on ("asking about the back room

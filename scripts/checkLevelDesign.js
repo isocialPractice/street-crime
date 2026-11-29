@@ -117,22 +117,48 @@ function printList(title, lines) {
 // "range: -20", "x: middle, y: top, direction: both, degrees: 30".
 function effectArgs(effect) {
     return Object.entries(effect.args)
-        .filter(([key, value]) => value !== null && key !== 'name')
+        .filter(([key, value]) => value !== null && key !== 'name' && key !== 'factor')
         .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
         .join(', ');
 }
 
+// seconds - "0.5 s", for a timeline.
+const seconds = n => `${+(+n).toFixed(2)} s`;
+
+// timelineLines - a door's or a trigger's timeline, one line a timed layer:
+// "0.5 s to 1.5 s  ANIMATE.scale door-right".
+function timelineLines(timeline) {
+    return timeline.map(step => `${seconds(step.start)}${step.duration ? ` to ${seconds(step.end)}` : ''}  `
+        + `${{ frames: `ANIMATE-${step.name}`, spawn: `spawn(${step.name})`, item: `INVENTORY-${step.name}` }[step.kind]
+             || `ANIMATE.${step.kind} ${step.name}`}`
+        + `${step.mode ? `, ${step.mode}` : ''}${step.duration ? '' : step.kind === 'frames' || step.kind === 'opacity' || step.kind === 'rotate' ? ', starts' : ''}`);
+}
+
 function printArt(art, indent = '') {
+    const doorLine = d => {
+        const head = `${d.path}  ${d.type}${d.into ? `, into ${d.into}` : ''}${d.restricted ? ' (locked at first)' : ''}`;
+        if (!d.animated || !d.door) return [head];
+        const req = d.door.require ? [d.door.require.keypress ? 'the interact key' : null,
+                                      d.door.require.item ? `carrying ${d.door.require.item}` : null].filter(Boolean).join(', ') : 'nothing';
+        return [`${head}, animated: opens on ${req}, a ${d.door.type}, ${seconds(d.door.length)}`,
+                ...timelineLines(d.door.timeline).map(line => `  ${line}`)];
+    };
+    const triggerLines = t => [`${t.id}  when ${t.who} ${t.outcome === 'fail' ? 'fails' : 'passes'}, a ${t.type}, `
+                               + `${seconds(t.length)}  trigger:${t.name}`, ...timelineLines(t.timeline).map(line => `  ${line}`)];
     const rows = [
-        ['doors', art.doors.map(d => `${d.path}  ${d.type}${d.into ? `, into ${d.into}` : ''}${d.restricted ? ' (locked at first)' : ''}`)],
+        ['doors', art.doors.flatMap(doorLine)],
         ['enterables', art.enterables.map(e => `${e.id}${e.requires.length ? `  opens on ${e.requires.join(', ')}` : e.restricted ? '  opens when the design says' : ''}`)],
         ['objects', art.objects.map(o => `${o.id}${o.holds.length ? `  holds ${o.holds.join(', ')}` : '  (an interact area)'}`)],
         ['breakables', art.breakables.map(b => `${b.path}  break:${b.name}`)],
         ['items', art.items.map(i => `${i.path}  take:${i.name}`)],
         ['trigger areas', art.events.map(e => `${e.path}  event:${e.name}`)],
-        ['animations', art.animations.map(a => `${a.id}  ${a.frames} frame${a.frames === 1 ? '' : 's'}`)],
+        ['animations', art.animations.map(a => `${a.id}  ${a.frames} frame${a.frames === 1 ? '' : 's'}${a.mode ? `, ${a.mode}` : ''}`)],
+        ['triggers', (art.triggers || []).flatMap(triggerLines)],
+        ['spawn layers', (art.spawns || []).map(s => `${s.id}  ${s.type} ${s.name}${s.placed ? '' : ' (no place: the group\'s own)'}${s.trigger ? `, in trigger ${s.trigger}` : ''}`)],
+        ['depth art', (art.depths || []).map(d => d.id)],
         ['holes', art.holes],
-        ['effects', (art.effects || []).map(e => `${e.label} ${e.name}  ${effectArgs(e)}  animate:${e.name}`)],
+        ['effects', (art.effects || []).map(e => `${e.label} ${e.name}  ${effectArgs(e)}`
+            + `${e.effect === 'zoom' ? '' : `  animate:${e.name}`}${e.inactive ? '  (does nothing)' : ''}`)],
         ['character areas', (art.npcFields || []).map(a => `${a.id}  for ${[...a.who.names, ...a.who.types].join(', ')}`)],
         ['reserved', art.reserved.map(r => `${r.id}  (${r.label}-, planned)`)],
         ['moved by the design', art.moved.map(l => `${l.paths.join(', ')}  animate:${l.name}`)],
@@ -160,13 +186,15 @@ function printResult(r, opts) {
         printArt(r.art);
         for (const inside of r.interiors || []) {
             console.log('');
+            const pad = '  '.repeat(inside.depth || 0);
+            const where = inside.parent ? `${inside.name}, inside ${inside.parent}` : inside.name;
             if (!inside.path) {
-                console.log(`Inside ${inside.name}: no interior found`);
+                console.log(`${pad}Inside ${where}: no interior found`);
                 continue;
             }
-            console.log(`Inside ${inside.name} (${inside.path}): ${inside.regions} regions, ${inside.warnings.length} warning${inside.warnings.length === 1 ? '' : 's'}`);
-            for (const text of inside.warnings) console.log(`    ${text}`);
-            printArt(inside.art);
+            console.log(`${pad}Inside ${where} (${inside.path}): ${inside.regions} regions, ${inside.warnings.length} warning${inside.warnings.length === 1 ? '' : 's'}`);
+            for (const text of inside.warnings) console.log(`${pad}    ${text}`);
+            printArt(inside.art, pad);
         }
     }
     if (r.matrix) {

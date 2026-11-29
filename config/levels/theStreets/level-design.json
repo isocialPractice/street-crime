@@ -27,13 +27,15 @@
           "BadGirl",
           { "enemy": "SassyGirl", "count": 2, "re-render": 1, "render": { "dress": "dark-gray" } }
         ]
-      }
+      },
+      "infiniteSet": { "pick": "random", "count": [5, 8], "repeat": true, "every": 0.6 }
     },
     "friendly": {
       "bar-staff": { "in": "bad-bar", "pool": ["BadBartender"], "then": "pace" }
     },
     "neutral": {
-      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" }
+      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" },
+      "office-staff": { "in": "import-export-warehouse", "pool": ["SecretiveSecretary"], "then": "stand" }
     }
   },
   "cases": {
@@ -57,7 +59,7 @@
         },
         {
           "say": "Anything in there worth taking?",
-          "reply": "A brass key with a paper tag. Walk out with it and their friends come looking for you. Leave it, and nobody bothers to chase you."
+          "reply": "The secretary keeps a brass key. Tell her you are there for the boss, say I sent you, and only then ask for the key. Get it wrong and she runs for the alarm."
         },
         {
           "say": "Why call it the Bad Bar?",
@@ -65,6 +67,23 @@
         }
       ],
       "bye": { "say": "That is all.", "reply": "Watch yourself out there." }
+    },
+    "SecretiveSecretary": {
+      "greet": "This office is private. State your business.",
+      "ask": [
+        { "name": "boss", "say": "I am here to see the boss.", "reply": "Nobody sees the boss. Who sent you?" },
+        { "name": "sent", "say": "The bartender sent me.", "reply": "Did he. And what does he want?" },
+        { "name": "key", "say": "The store room key." }
+      ],
+      "sequence": ["boss", "sent", "key"],
+      "pass": {
+        "reply": "Fine. Wait here.",
+        "fetch": "key",
+        "give": "Here. You did not get this from me.",
+        "after": "You have what you came for. Go."
+      },
+      "fail": { "reply": "You are not from here. Security!", "flee": "door-secretary" },
+      "bye": { "say": "Never mind.", "reply": "Then go." }
     },
     "neutral": [
       "Scram.",
@@ -78,7 +97,7 @@
       "svg": "loads",
       "set": { "start": true, "has-gate": true, "enemies-defeated": false },
       "player": { "spawn": "left", "after": 2, "animation": "walk", "inventory": "empty", "health": "full" },
-      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }],
+      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }, { "group": "office-staff" }],
       "next": [{ "on": "break:parking-gate-arm", "to": "gate-breaks" }]
     },
     "gate-breaks": {

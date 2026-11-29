@@ -269,15 +269,33 @@ function _svgSceneSections(svgText, fieldSelector = '#field') {
 // layers are the layers a level design moves (levelDesignLayerMoves), cut out
 // of the background so they can be drawn where the design sends them. They
 // need the level map, and a scene built without them cannot move them later.
+//
+// levelDir is the scene's own folder: its interiors are in its enterables/
+// and its frames in its objects/. An interior's is the folder it lies in
+// (js/level/level-runtime.js), so interiors nest. levelDirs are the folders
+// frames are looked for in, nearest first, levelRoot the level's own folder,
+// and enterables the SANDBOX TEST's, to check an animated door's way in.
 function createSvgScene({ path, fieldSelector = '#field', worldWidth = 800, worldHeight = 600,
-                          levelMap = false, levelDir = '', layers = [] }) {
+                          levelMap = false, levelDir = '', layers = [], levelDirs = null, levelRoot = null,
+                          enterables = null }) {
     const svgText = loadSvgText(path);
     const sections = _svgSceneSections(svgText, fieldSelector);
     const sceneWidth = sections.length > 0 ? worldWidth * sections.length : worldWidth;
     const field = _svgSceneFieldShape(svgText, fieldSelector);
+    const dirs = levelDirs && levelDirs.length ? levelDirs : [levelDir];
+    const root = levelRoot ?? levelDir;
     const map = levelMap
-        ? parseLevelMap(svgText, { worldWidth: sceneWidth, worldHeight, levelDir, field, layers })
+        ? parseLevelMap(svgText, { worldWidth: sceneWidth, worldHeight, levelDir, field, layers,
+                                   levelDirs: dirs, levelRoot: root, enterables })
         : null;
+    // Art drawn wider than a screen, with nothing saying where the screens
+    // are, is squeezed into one.
+    if (map?.vb && !sections.length) {
+        const screens = (map.vb.width / map.vb.height) / (worldWidth / worldHeight);
+        if (screens >= 1.5) {
+            map.warnings.push(`is about ${Math.round(screens)} screens wide but has no border rects, so it is drawn as one`);
+        }
+    }
     const sceneSvg = _svgSceneBackground(svgText, map ? map.stripIds : []);
     return {
         path,
@@ -289,6 +307,8 @@ function createSvgScene({ path, fieldSelector = '#field', worldWidth = 800, worl
         sections,
         map,
         levelDir,
+        levelDirs: dirs,
+        levelRoot: root,
     };
 }
 
@@ -321,12 +341,17 @@ function stageFieldPolygon(stageData) {
 
 // stageFieldHoles - the level map's negative-space outlines in world pixels:
 // parts of the field nobody can walk into, such as the footprint of a parked
-// car. Empty for a scene without a level map.
+// car. A field-npc area that overlaps #field (the front of an office desk) is
+// one too, for everyone but the characters standing in it: the stage view a
+// character moves by (npcAreaStage, js/entities/npc.js) names its area.
+// Empty for a scene without a level map.
 function stageFieldHoles(stageData) {
     const scene = _stageScene(stageData);
-    const holes = scene?.map?.holes;
-    if (!holes?.length) return [];
-    return holes.map(hole => hole.normalizedPoints.map(point => ({
+    const map = scene?.map;
+    const own = stageData?.npcArea?.id;
+    const outlines = [...(map?.holes || []), ...(map?.npcFields || []).filter(area => area.inField && area.id !== own)];
+    if (!outlines.length) return [];
+    return outlines.map(hole => hole.normalizedPoints.map(point => ({
         x: point.x * scene.worldWidth,
         y: point.y * scene.worldHeight,
     })));

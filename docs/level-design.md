@@ -64,13 +64,15 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
           "BadGirl",
           { "enemy": "SassyGirl", "count": 2, "re-render": 1, "render": { "dress": "dark-gray" } }
         ]
-      }
+      },
+      "infiniteSet": { "pick": "random", "count": [5, 8], "repeat": true, "every": 0.6 }
     },
     "friendly": {
       "bar-staff": { "in": "bad-bar", "pool": ["BadBartender"], "then": "pace" }
     },
     "neutral": {
-      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" }
+      "bar-regulars": { "in": "bad-bar", "pool": ["BarGuy", "BarGirl"], "then": "wander" },
+      "office-staff": { "in": "import-export-warehouse", "pool": ["SecretiveSecretary"], "then": "stand" }
     }
   },
   "cases": {
@@ -94,7 +96,7 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
         },
         {
           "say": "Anything in there worth taking?",
-          "reply": "A brass key with a paper tag. Walk out with it and their friends come looking for you. Leave it, and nobody bothers to chase you."
+          "reply": "The secretary keeps a brass key. Tell her you are there for the boss, say I sent you, and only then ask for the key. Get it wrong and she runs for the alarm."
         },
         {
           "say": "Why call it the Bad Bar?",
@@ -102,6 +104,23 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
         }
       ],
       "bye": { "say": "That is all.", "reply": "Watch yourself out there." }
+    },
+    "SecretiveSecretary": {
+      "greet": "This office is private. State your business.",
+      "ask": [
+        { "name": "boss", "say": "I am here to see the boss.", "reply": "Nobody sees the boss. Who sent you?" },
+        { "name": "sent", "say": "The bartender sent me.", "reply": "Did he. And what does he want?" },
+        { "name": "key", "say": "The store room key." }
+      ],
+      "sequence": ["boss", "sent", "key"],
+      "pass": {
+        "reply": "Fine. Wait here.",
+        "fetch": "key",
+        "give": "Here. You did not get this from me.",
+        "after": "You have what you came for. Go."
+      },
+      "fail": { "reply": "You are not from here. Security!", "flee": "door-secretary" },
+      "bye": { "say": "Never mind.", "reply": "Then go." }
     },
     "neutral": [
       "Scram.",
@@ -115,7 +134,7 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
       "svg": "loads",
       "set": { "start": true, "has-gate": true, "enemies-defeated": false },
       "player": { "spawn": "left", "after": 2, "animation": "walk", "inventory": "empty", "health": "full" },
-      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }],
+      "spawn": [{ "group": "bar-staff" }, { "group": "bar-regulars" }, { "group": "office-staff" }],
       "next": [{ "on": "break:parking-gate-arm", "to": "gate-breaks" }]
     },
     "gate-breaks": {
@@ -181,8 +200,9 @@ Today a design runs in SANDBOX TEST, named by a test's `"design"` key (see
 Read as a story:
 
 1. **initial.** Two seconds after the level loads, the player walks in from the
-   left. The warehouse is locked. The bar's people are set going: the bartender
-   and two regulars are there the first time the player walks into the bar.
+   left. The warehouse is locked. The people are set going: the bartender and two
+   regulars are there the first time the player walks into the bar, and the
+   secretary stands behind her desk in the warehouse's front office.
 2. Breaking the parking gate arm moves the level to **gate-breaks**. The warehouse
    door's glass and handles slide apart, and the warehouse crew, defined once under
    `groups`, walks out 0.8 s apart: a JumpingJunkie, a CrimeGuy and a CrimeGuy with
@@ -191,7 +211,7 @@ Read as a story:
 3. As the last of them falls, the warehouse opens (its lock follows
    `enemies-defeated`) and `defeated:warehouse-crew` moves the level to
    **enemy-defeat**, in the same moment. That state stores the player's health and
-   what they carry. A key lies inside the warehouse.
+   what they carry. The secretary inside keeps the key (below).
 4. Walking out of the warehouse **with the key** moves the level to
    **response-fights**: the response crew (a JammingJabber, a BadGirl and two
    SassyGirls, one in dark gray) walks in from both edges of the view at once, and
@@ -216,9 +236,21 @@ with that crew standing do not happen; they show what the keys can do.
 In the bar, at any time, the bartender paces behind the counter and the two
 regulars wander. Talking to the bartender (E: TALK beside him, or TALK on the
 command line) opens a conversation of three questions and a way out; his answers
-are hints about the gate and the key. A regular says one of four lines. Talking
-moves no state on, and neither the bartender nor the regulars are ever counted
-by `alive`, so the warehouse's lock never waits on them.
+are hints about the gate, the secretary and the key. A regular says one of four
+lines. Talking moves no state on, and neither the bartender nor the regulars are
+ever counted by `alive`, so the warehouse's lock never waits on them.
+
+In the front office, the secretary wants three questions asked in one order
+(`sequence`): the boss, who sent you, then the key. Asked so, she runs off the
+edge of the view, comes back and hands the key over, and walking out with it
+brings the crew that fights. Asked out of order, she runs out the private door
+(`fail.flee`) and is gone for the run, and the office's art takes over: its
+`OBJECT-` trigger, waiting on `fail` of the SecretiveSecretary, sets the alarm
+pulsing and its `spawn(enemy, infiniteSet)` layer sends endless sets of 5 to 8
+through that door, while a trigger on the warehouse floor puts the key there
+instead. Through the double doors, the floor has endless sets of its own. None
+of this needs a state: `infiniteSet` is only written under `groups`, for the
+art's `spawn()` layers to start.
 
 ## Top-level keys
 
@@ -263,13 +295,14 @@ A state with no `next` is where the level stays.
 
 ## Triggers
 
-A trigger is `<kind>:<name>`. There are four sorts:
+A trigger is `<kind>:<name>`. There are five sorts:
 
 | Sort | Kinds | Fires |
 | --- | --- | --- |
-| Level events | `animate`, `break`, `enter`, `exit`, `interact`, `event`, `locked`, `unlock`, `lock` | when the level reports it (see [level-naming.md](level-naming.md#events-a-level-reports)) |
+| Level events | `animate`, `break`, `enter`, `exit`, `interact`, `event`, `locked`, `unlock`, `lock`, `trigger` | when the level reports it (see [level-naming.md](level-naming.md#events-a-level-reports)). `trigger:<name>` is an `OBJECT-` trigger in the art firing |
 | Director events | `spawn:<group>`, `defeated:<group>`, `fled:<group>`, `arrive:<state>` | when the level design reports it (see [Reports](#reports)) |
 | Player events | `take:<item>`, `use:<item>`, `drop:<item>`, `combine:<item>`, `look:<name>`, `talk:<name>` | every time the player does it ([inventory.md](inventory.md#what-a-level-design-reads)). `talk:<group>` is also reported by E: TALK beside a friendly or neutral character |
+| Outcomes | `pass:<who>`, `fail:<who>` | once per run, when something passes or fails (see [Passing and failing](#passing-and-failing)) |
 | Conditions | `case:<name>`, `state:<name>` | while that case is true, or once that state has been entered |
 
 How they fire depends on where they are written:
@@ -304,6 +337,43 @@ keep handing over to each other.
   holds while its state is current, the way a `case:` trigger does.
 - The first step that fires wins, so a specific step goes before a general one.
 
+### Passing and failing
+
+Some things in a level pass or fail, and say so once per run, as `pass:<who>` and
+`fail:<who>`:
+
+| Who | Passes | Fails |
+| --- | --- | --- |
+| a friendly or neutral character whose conversation has a `sequence` | asked in order, once what it does about it is over (the item handed over) | asked out of order, once it is through the layer it runs to |
+| an `OBJECT-` with nothing in it | used (`interact:`) | |
+| a `BREAKABLE-` | broken (`break:`) | |
+| an `ENTERABLE-` or `RESTRICTED-` | unlocked (`unlock:`) or entered | tried while locked (`locked:`) |
+| an `INVENTORY-` item | taken (`take:`) | |
+
+A character reports under its group's name, else its own, as `talk:` does; a
+trigger or a condition may name either, in any case. A door that a design opens
+at the start passes at the start, since unlocking it counts.
+
+They are triggers in `next`, and condition sources, so a design can follow what
+the art's own triggers follow:
+
+```json
+"cases": { "guard-failed": { "condition": "fail:NightGuard" } },
+"states": {
+  "night": {
+    "next": [
+      { "on": "pass:museum-guards", "to": "pass-in-hand" },
+      { "on": "case:guard-failed", "to": "alarm" }
+    ]
+  }
+}
+```
+
+A state's `reset` can forget one (`"reset": ["fail:museum-guards"]`), so it can
+happen again; `"reset": "level"` forgets them all. How a character passes or
+fails is in [npcs.md](npcs.md#questions-in-order); an `OBJECT-` that waits on one,
+and plays when it comes, is a trigger in the art ([level-naming.md](level-naming.md)).
+
 ## Cases
 
 `cases` declares each case. A case either holds a value, given as its starting
@@ -329,13 +399,16 @@ A condition is `<source>[:<name>] [<op> <whole number>]`, spaces optional:
 | `inventory` | items carried, of every kind | at least 1 |
 | `case:<name>` | that case is true (no op) | |
 | `state:<name>` | that state has been entered this run (no op) | |
+| `pass:<who>`, `fail:<who>` | who has passed, or failed, this run, by its group's name or its own ([Passing and failing](#passing-and-failing)); no op | |
 
 Ops: `=` (also `==`), `!=`, `<`, `<=`, `>`, `>=`.
 
 `alive` counts every scene, so going into a building with a crew outside never
 makes it 0, and neither does the moment before a crew's first member comes out.
 A group that has not started is not in play, so a crew waiting for a later state
-never keeps a door shut.
+never keeps a door shut. An endless set ([Endless sets](#endless-sets)) counts
+only its members standing in the scene the player is in, never members still to
+come, so walking out of its scene lets `alive = 0` hold again.
 
 Friendly and neutral characters are never counted: they are people in a scene,
 not a crew to beat. A condition that counts `alive:<group>` or `fled:<group>` of
@@ -429,7 +502,7 @@ was stored.
 | `type` | yes, unless the group is under `groups` | `enemy`, a crew to beat, or `friendly` or `neutral`, people who do not fight (see [Friendly and neutral groups](#friendly-and-neutral-groups)) |
 | `from` | for enemies, here or in the group | the layer they come out of, as a path, or `edges`: from just off the view's left and right edges, taking turns. A friendly or neutral group may leave it out |
 | `in` | no | the `ENTERABLE` or `RESTRICTED` whose interior the group is in, such as `bad-bar`. It waits until the player is inside, and its `from` is a layer there. Left out: the scene the player is in when the state starts |
-| `count` | no | how many. Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool |
+| `count` | no | how many: a whole number, or a range `[least, most]`, drawn anew for each set, both ends included (`[5, 8]` is 5, 6, 7 or 8). Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool |
 | `pick` | no | `random` (default): from the pool without repeats until it runs out. `in-order`: the pool's entries in turn |
 | `pool` | no | the enemies to pick from, see [Pool entries](#pool-entries). Default: every enemy that is not a sub-boss or boss and has artwork. A friendly or neutral group's pool names characters |
 | `order` | no | the order they come out in, see [Order](#order) |
@@ -438,6 +511,7 @@ was stored.
 | `every` | no | seconds between the rest. 0 or left out: all at once. Also read when written `timeout`, with a note |
 | `then` | no | for enemies, `fight` (default), or `flee`: once in, they stand a moment, then run off the nearer edge of the view and are gone. For friendly and neutral groups, `pace`, `wander` or `stand` |
 | `inherit` | no | `true`: bring back the members of this group's last spawn still standing, with the health they had, instead of new ones. Enemy groups only |
+| `repeat` | no | `true`: an endless set, a new set each time the last of one falls. A whole number: that many sets in all, the first included. `false` (default): one. Enemy groups only (see [Endless sets](#endless-sets)) |
 
 Out of a layer, each enemy appears at its foot and walks down onto the ground
 below it, in lanes (middle, left, right, further left, further right; a sixth and
@@ -556,6 +630,55 @@ version 1 file is told the object to write instead.
   than it walks (**Run Speed**, 1.6 times), and be gone. They cannot be hit while
   they stand or run. TALK on the command line gets a rude answer from them.
 
+### Endless sets
+
+```json
+"groups": {
+  "enemy": {
+    "vault-guards": { "pick": "random", "count": [5, 8], "repeat": true, "every": 0.6 }
+  }
+}
+```
+
+A group with `repeat` comes in sets. When the last of a set falls, the next set is
+drawn anew, its count, members and order, and comes out after the group's `after`;
+`every` is the time between the members of one set. No member of the next set
+comes out before the last of this one falls.
+
+- **Each set reports.** `spawn:<group>` when its first member appears, and
+  `defeated:<group>` (or `fled:<group>`) when its last falls, forgotten between sets,
+  so a step or a checklist row can wait on any set.
+- **`true` never ends** while the player stays in the group's scene; a number ends
+  after that many sets, the first included, and the group is beaten then.
+- **Leaving and coming back.** When the player walks out of the scene, its
+  standing members are let go and the group stops. Coming back starts a fresh set.
+- **In `alive`** the group counts only its members standing in the scene the
+  player is in, never members still to come, so once the player is out
+  `alive = 0` can hold again, and a door that follows it opens.
+- With no `pool`, the default pool: every enemy that is not a sub-boss or boss.
+
+`repeat` on a friendly or neutral group is warned about (its people are never
+beaten, so they never need another set), and so is `repeat` beside `inherit`,
+which brings one set back and nothing more.
+
+### Groups started by the art
+
+A group can also be started by a layer of the art, `spawn(<type>, <group>)`, such
+as `spawn(enemy, vault-guards)` in a vault's interior: how the layer is named and
+drawn is in [level-naming.md](level-naming.md).
+
+- The group it names has to be under `groups`, by that type; the checks warn
+  about one that is not, and in play nobody comes.
+- It comes out of the layer's foot, as from a door. A layer with nothing drawn in
+  it uses the group's `from`, else `edges`.
+- A layer on its own starts its group when its scene is entered, unless the group
+  is already running there; one inside an `OBJECT-` trigger starts when the
+  trigger reaches it.
+- Each layer is its own run of the group: the same group named by a layer in two
+  scenes is two runs, each with its own sets and counts.
+- A friendly or neutral group started this way is simply there, where the art
+  puts its people, without walking in.
+
 ### Friendly and neutral groups
 
 `"type": "friendly"` and `"type": "neutral"` bring people who do not fight: a
@@ -583,7 +706,7 @@ made, is in [npcs.md](npcs.md).
 | `count`, `pick`, `order` | as for enemies |
 | `in` | the interior they are in. Left out: the scene the player is in when the state starts |
 | `from` | left out: they are already **where the art puts them**, each at a different place in its own area (a `field-npc` layer that names it, else `#field`), when the player walks in. Given: a layer they walk in from, as enemies do, with `animation`, `after`, `every` and `order`. `edges` is for enemies only |
-| `then` | `pace` (friendly's default): back and forth along its area, stopping now and then, and coming over to a player who waits across from it. `wander` (neutral's default): walk, stop, idle, and now and then stand with another as if talking. `stand`: stay where it is. `fight` and `flee` stay enemy words, and `pace`, `wander` and `stand` are not an enemy group's: the other type's word is warned about |
+| `then` | `pace` (friendly's default): back and forth along its area, stopping now and then, and coming over to a player who waits across from it. `wander` (neutral's default): walk, stop, idle, and now and then stand with another as if talking. `stand`: stay where it is; one alone in its `field-npc` area stands at the middle of the area's front, behind a desk or a counter. `fight` and `flee` stay enemy words, and `pace`, `wander` and `stand` are not an enemy group's: the other type's word is warned about |
 | `inherit` | not used: their members stay where they are for the run |
 
 **They stay.** Once out, a friendly or neutral group stays in its scene for the
@@ -640,6 +763,12 @@ clerk has his own conversation and every neutral character shares the lines.
 | `greet` | what the character says first |
 | `ask` | 1 to 3 questions, each `say` (the player's line) and `reply`. `set` gives cases (declared under the top `cases`) `true` or `false` when it is picked, so a design can move on from what the player asked: a step on `case:asked-about-the-van` fires once the window closes |
 | `bye` | the last choice, always there: its `say` and the character's `reply`, which closes the window. Esc picks it |
+| `sequence` | the questions to ask in one conversation, in order, by each question's `name`. Asked in order, the character does its `pass`; any other question, its `fail` (see [npcs.md](npcs.md#questions-in-order)) |
+| `pass` | `{ "reply", "fetch", "wait", "give", "after" }`: said on the last question, then an item fetched and handed over, and what it says afterwards. Reported as `pass:<who>` |
+| `fail` | `{ "reply", "flee" }`: said in the character's shocked pose, then it runs to the `flee` layer and is gone for the run. Reported as `fail:<who>` |
+
+A question in a `sequence` also has a `name`, what `sequence` calls it; the last
+question may leave out its `reply`, since `pass.reply` is said instead.
 
 **The conversation.** The greeting types out, with the speaker's name above it and
 their picture beside it; then the questions and the `bye` line, one per line (Up
@@ -667,7 +796,12 @@ shop-staff?"); each value a list of non-empty lines, or a conversation with
 (without one, "That is all." is used); no other keys; a `say` longer than 48
 characters wraps onto a second line, and is warned about; `set` names declared
 cases with `true` or `false`; and a friendly or neutral group whose characters
-have nothing under `talk` gets a warning naming them.
+have nothing under `talk` gets a warning naming them. For a conversation in
+order: that each question's `name` is a name and no two share one, that
+`sequence` names its questions, each once, that `pass` and `fail` have a
+`sequence` to follow, that `pass.fetch` is in the item catalog and `pass.wait` is
+seconds, and that `fail.flee` is a layer of the scene the character is in (its
+group's `in`, read from that interior's art).
 
 ## Moving layers
 
@@ -723,8 +857,8 @@ A state's `reset` puts things back as they were at the start of the run:
 
 | `reset` | Puts back |
 | --- | --- |
-| a list, such as `["break:parking-gate-arm"]` | each thing named the way it reports: `break:<name>` (the piece is whole again and can break again), `animate:<layer>` (the layer back where the art draws it), `unlock:<name>` (locked again), `case:<name>` (its starting value, and its condition if the top `cases` gives it one) |
-| `"level"` | the whole run: every breakable whole, every moved layer back, every lock closed, every case at its starting value, items back where the level's layers put them, the street's enemies, pickups and effects gone, and nothing reported, visited or heard. Then the start state is entered, so its `player` rules decide the player's health and what they carry. A player inside a building is first taken back out to the street |
+| a list, such as `["break:parking-gate-arm"]` | each thing named the way it reports: `break:<name>` (the piece is whole again and can break again), `animate:<layer>` (the layer back where the art draws it), `unlock:<name>` (locked again), `case:<name>` (its starting value, and its condition if the top `cases` gives it one), `pass:<who>` and `fail:<who>` (forgotten, so it can pass or fail again) |
+| `"level"` | the whole run: every breakable whole, every moved layer back, every lock closed, every case at its starting value, items back where the level's layers put them, every trigger in the art unfired, nothing passed or failed, the street's enemies, pickups and effects gone, and nothing reported, visited or heard. Then the start state is entered, so its `player` rules decide the player's health and what they carry. A player inside a building is first taken back out to the street |
 
 `reset` runs on entering the state; with `"svg": "fade-out"` it waits for the
 screen to be black, so the level starting over is not seen happening.
@@ -737,9 +871,11 @@ What a level design adds to the events a level reports:
 | --- | --- |
 | `state:<name>` | a state is entered |
 | `case:<name>` | a case becomes true |
-| `spawn:<group>` | the first of a group appears; for a friendly or neutral group, when its members are first there |
-| `defeated:<group>` | all of a group have appeared and the last has fallen, none having run off |
+| `spawn:<group>` | the first of a group appears; for a friendly or neutral group, when its members are first there. An endless set reports it for each set |
+| `defeated:<group>` | all of a group have appeared and the last has fallen, none having run off; for an endless set, each set |
 | `fled:<group>` | all of a group have appeared and are beaten or gone, some having run off |
+| `pass:<who>`, `fail:<who>` | something passed or failed ([Passing and failing](#passing-and-failing)), reported by the level, once per run |
+| `trigger:<name>` | an `OBJECT-` trigger in the art fired (reported by the level, once per run) |
 | `arrive:<state>` | the player has finished coming on for that state |
 | `unlock:<name>` | a `RESTRICTED` layer unlocks (reported by the level, opened by the design) |
 | `lock:<name>` | a `RESTRICTED` that follows a condition locks again |
@@ -752,9 +888,10 @@ neutral character, by E: TALK or TALK, reports `talk:<group>` every time, its
 group's name (or the character's, for one in no group).
 
 Every other report is sent once per run, except what can happen more than once,
-which is forgotten so it is heard again: a group starting again forgets its
-`spawn:`, `defeated:` and `fled:`; a `reset` forgets what it puts back; a lock
-locking again forgets its `unlock:`; a case turning false forgets its `case:`.
+which is forgotten so it is heard again: a group starting again, or an endless
+set drawing its next set, forgets its `spawn:`, `defeated:` and `fled:`; a `reset`
+forgets what it puts back; a lock locking again forgets its `unlock:`; a case
+turning false forgets its `case:`.
 RESTART is a new run: everything is reported again, every lock closes again, and
 the level starts over at `start`.
 
@@ -830,7 +967,9 @@ the level has, that every layer path finds a layer (and every moving layer can
 move), that every enemy exists, that every render's palettes exist and its parts are
 in the enemy's art (`<Name>.svg`), that every group under `groups` is spawned and
 every `order` name finds a member, that every `look` names a layer or a character,
-and that every state can be reached. For friendly and neutral groups: that every
+that every `spawn()` layer of the art and its interiors names a group under
+`groups` of its type, that `count` is a whole number or a range and `repeat` is
+`true`, `false` or a number of sets, and that every state can be reached. For friendly and neutral groups: that every
 character exists and is of the group's type, that `in` names an `ENTERABLE` or
 `RESTRICTED`, that `then` is one of the type's own words, that nothing waits on
 their `defeated:` or `fled:` or counts them with `alive`, and what they say
@@ -858,8 +997,15 @@ validator cannot see: an action that moved the level on and does nothing the sec
 time, a state that can get stuck, a state never entered, a step that never fires.
 Friendly and neutral groups are people in a scene, never a crew to beat: talking to
 one where it is says something, so it is never a gap, and a question with `set` is
-an action of its own, written `ask <group> #<n>`, that can move the design on.
-See [level-design-skill.md](level-design-skill.md#the-checks).
+an action of its own, written `ask <group> #<n>`, that can move the design on. A
+conversation with a `sequence` gives two actions, `ask <group> in order` (it
+fetches its item: "they fetch <item>") and `ask <group> out of order` (it is gone for
+the run, and talking to it can no longer happen), each once, and what follows
+them: a `pass:` or `fail:` step or condition, and an item an `OBJECT-` trigger
+holds, which can only be taken once its `pass` or `fail` has happened. Doors inside
+an interior are followed too (`into <interior>`, `out of <interior>`), so what lies
+in an interior of an interior counts. See
+[level-design-skill.md](level-design-skill.md#the-checks).
 
 The schema and the game's own list of words are kept in step by a check, which also
 runs sample conditions through both, and checks the level-design skill against them:
@@ -874,7 +1020,7 @@ node scripts/checkLevelDesignVocab.js
 - friendly characters who follow the player, neutral ones who run from a fight, and
   a state taking a group away (more `then` words)
 - questions shown only `when` a case holds, conversations that change by state, and
-  items given or taken by talking
+  items taken by talking (a conversation in order already gives one)
 - `svg` actions that show and hide layers by path
 - `extends`, for states shared between levels
 - rosters: picking enemies by tier, not only by id

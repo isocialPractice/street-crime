@@ -1,9 +1,10 @@
 // js/ui/inventory-screen.js - the item screen: what the player carries, and
 // what they can do with it
 //
-// I or Tab opens it while playing (js/core/input.js), never during a door's
-// fade or the player's entrance; the game stops under it (GameUI). It works in
-// the manner of the classic survival-horror status screen:
+// The items keys (I or Tab by default) open it while playing
+// (js/core/input.js), never during a door's fade or the player's entrance; the
+// game stops under it (GameUI). It works in the manner of the classic
+// survival-horror status screen:
 //
 //   left    the player, their condition as a heartbeat trace and a word, and
 //           what they are holding (FISTS until there are weapons)
@@ -11,9 +12,11 @@
 //   bottom  the message line: the item under the cursor, its name in the
 //           accent color and what checking it says, typed out
 //
-// Arrows or WASD move the cursor. E, Enter, J or Space on an item opens its
-// commands: USE, CHECK, COMBINE. Esc, K or Backspace goes back one level and,
-// from the slots, closes the screen, as I and Tab do from anywhere.
+// The arrows or the movement keys move the cursor. A confirm key (Enter, or
+// the interact, punch or jump key) on an item opens its commands: USE, CHECK,
+// COMBINE. Esc, Backspace or the kick key goes back one level and, from the
+// slots, closes the screen, as the items keys do from anywhere. The keys are
+// the player's mapping (windowKey, js/core/input.js).
 //
 //   USE      what the item's "use" does (js/entities/items.js), said on the
 //            message line. An item that acts on the world (a scatter, such as
@@ -101,16 +104,14 @@ const ItemScreen = {
     // ── Keys ──────────────────────────────────────────────────────────────────
     key(e) {
         const code = e.code;
-        if ((code === 'KeyI' && !e.ctrlKey && !e.metaKey) || code === 'Tab') {
+        if (isActionKey('items', code) && !e.ctrlKey && !e.metaKey) {
             if (!e.repeat) GameUI.close();
             return true;
         }
-        const confirm = ['KeyE', 'Enter', 'NumpadEnter', 'KeyJ', 'Space'].includes(code);
-        const back    = ['Escape', 'KeyK', 'Backspace'].includes(code);
-        const dir = {
-            ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
-            ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
-        }[code];
+        const does    = windowKey(code);
+        const confirm = does === 'confirm';
+        const back    = does === 'back';
+        const dir = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[does];
         if ((confirm || back) && e.repeat) return true;
 
         if (this.mode === 'grid' || this.mode === 'combine') {
@@ -442,11 +443,13 @@ const ItemScreen = {
         }
         els.check.hidden = this.mode !== 'check';
         els.grid.hidden = this.mode === 'check';
+        // The interact and items keys in use (SETTINGS > CONTROLS > KEYS).
+        const e = keyLabel('interact'), items = keyLabel('items');
         els.keys.textContent = {
-            grid:    'ARROWS MOVE   E SELECT   ESC / I CLOSE',
-            menu:    'UP / DOWN CHOOSE   E DO IT   ESC BACK',
-            combine: 'PICK THE SECOND ITEM   E COMBINE   ESC CANCEL',
-            check:   'LEFT / RIGHT TURN   E OR ESC BACK',
+            grid:    `ARROWS MOVE   ${e} SELECT   ESC / ${items} CLOSE`,
+            menu:    `UP / DOWN CHOOSE   ${e} DO IT   ESC BACK`,
+            combine: `PICK THE SECOND ITEM   ${e} COMBINE   ESC CANCEL`,
+            check:   `LEFT / RIGHT TURN   ${e} OR ESC BACK`,
         }[this.mode];
         this._renderMessage();
     },

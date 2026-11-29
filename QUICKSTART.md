@@ -8,6 +8,15 @@ with Shift, block with C, and use doors, take items and talk to people with E (E
 over the player beside a bartender, say). I or Tab opens your items; Ctrl+I opens a
 command line for LOOK, TALK and USE ([inventory](docs/inventory.md)).
 
+Under HP, **PWR** is the power charge: a running kick (K while running) needs it
+full. **STA** is stamina: attacks, running and jumping spend it, and it is full
+again two seconds after the last spend. Run it to 0 and you are exhausted until it
+refills, with no attacks, runs or jumps and three times the damage.
+
+Any key can be changed on **SETTINGS > CONTROLS > KEYS**, on the title screen or
+the pause menu, and **MOVEMENT** and **STAMINA** there tune how you move and how
+stamina works ([controls](docs/controls.md)).
+
 ## Run it locally
 
 The game is plain HTML and JavaScript with no build step, but it reads its config

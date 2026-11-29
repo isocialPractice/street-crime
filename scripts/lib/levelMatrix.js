@@ -153,7 +153,8 @@ function readOnPurpose(text, stateNames) {
 // buildMatrix - see the top of this file. input:
 //   design          a version 1 design (prepareLevelDesign's)
 //   street          the street's layers (checkLevelDesign's __levelLayers)
-//   interiors       [{ name, path, art }] for each building
+//   interiors       [{ name, path, art, parent }] for each building, and each
+//                   interior inside one (parent the building it opens from)
 //   catalog         the item catalog's "items", or {}
 //   startInventory  items the sandbox test hands over after the start state
 //   onPurpose       readOnPurpose's result
@@ -190,6 +191,29 @@ function buildMatrix(input) {
         .filter(entry => street.doors.some(door => door.into === entry.name && door.type === 'building'))
         .filter(entry => interiors.some(inside => inside.name === entry.name && inside.path))
         .map(entry => entry.name);
+    // Interiors inside a building, by name: the scene whose door leads in.
+    const parentOf = new Map();
+    for (const inside of interiors) {
+        if (!inside.path || !inside.art || typeof inside.parent !== 'string' || !scenes.has(inside.parent)) continue;
+        if (scenes.get(inside.parent).doors.some(door => door.into === inside.name && door.type === 'building')) {
+            parentOf.set(inside.name, inside.parent);
+        }
+    }
+    const doorways = [...buildings, ...[...parentOf.keys()].filter(name => !buildings.includes(name))];
+    // The ENTERABLE- of a door, in the scene it opens from.
+    const entryOf = building => (parentOf.has(building) ? scenes.get(parentOf.get(building)) : street).enterables
+        .find(e => e.name === building);
+    // Items an OBJECT- trigger holds: there once its triggered() has, by
+    // "<scene>|<item>".
+    const heldBy = new Map();
+    for (const [scene, art] of scenes) {
+        for (const trigger of art.triggers || []) {
+            const object = art.objects.find(o => o.name === trigger.name);
+            for (const item of art.items) {
+                if (item.object === trigger.name || (object && object.holds.includes(item.id))) heldBy.set(`${scene}|${item.name}`, trigger);
+            }
+        }
+    }
 
     // Groups, and how many each first spawn brings (as _plannedTotal does).
     const spawnsOf = name => (Array.isArray(states[name]?.spawn) ? states[name].spawn : [])
@@ -211,6 +235,11 @@ function buildMatrix(input) {
     const talkKey = name => Object.keys(talkTable).find(key => key.toLowerCase() === String(name ?? '').toLowerCase());
     const talking = new Set();
     const asks = new Map();
+    // Conversations asked in order (js/ui/talk.js): passing them fetches an
+    // item, failing them loses the character for the run. By group, and the
+    // characters of its pool by name, which a pass or a fail answers to.
+    const sequences = new Map();     // group -> { fetch }
+    const outcomeOf = new Map();     // a group's or character's name, lower case -> group
     for (const group of peopleNames) {
         const specs = stateNames.flatMap(name => peopleOf(name)).filter(spec => spec.group === group);
         const names = specs.flatMap(spec => (Array.isArray(spec.pool) ? api.poolSlots(spec.pool).map(slot => slot.enemy) : []));
@@ -219,6 +248,11 @@ function buildMatrix(input) {
         if (!key) continue;
         talking.add(group);
         const entry = talkTable[key];
+        if (isObject(entry) && Array.isArray(entry.sequence) && entry.sequence.length) {
+            sequences.set(group, { fetch: isObject(entry.pass) && typeof entry.pass.fetch === 'string' ? entry.pass.fetch : null });
+            outcomeOf.set(group.toLowerCase(), group);
+            for (const name of names) outcomeOf.set(String(name).toLowerCase(), group);
+        }
         (isObject(entry) && Array.isArray(entry.ask) ? entry.ask : []).forEach((ask, i) => {
             if (!isObject(ask) || !isObject(ask.set) || !Object.keys(ask.set).length) return;
             asks.set(`ask ${group} #${i + 1}`, { group, say: typeof ask.say === 'string' ? ask.say : `question ${i + 1}`, set: ask.set });
@@ -230,7 +264,11 @@ function buildMatrix(input) {
         for (const name of stateNames) {
             const spec = spawnsOf(name).find(s => s.group === group && s.inherit !== true);
             if (!spec) continue;
-            total = Number.isInteger(spec.count) && spec.count >= 1 ? spec.count
+            // A range brings at least its least; an endless set counts only
+            // its members standing, never members still to come.
+            total = spec.repeat === true || (Number.isInteger(spec.repeat) && spec.repeat > 1) ? 0
+                  : Number.isInteger(spec.count) && spec.count >= 1 ? spec.count
+                  : Array.isArray(spec.count) && Number.isInteger(spec.count[0]) ? spec.count[0]
                   : Array.isArray(spec.pool) ? api.poolSlots(spec.pool).length : 1;
             break;
         }
@@ -271,6 +309,7 @@ function buildMatrix(input) {
     for (const entry of street.enterables) {
         for (const req of entry.requires) if (req.startsWith('item:')) itemNames.add(req.slice(5));
     }
+    for (const { fetch } of sequences.values()) if (fetch) itemNames.add(fetch);
     const allSteps = stateNames.flatMap(name => stepsOf(name).map(({ step }) => step));
     for (const step of allSteps) {
         const t = api.trigger(step.on);
@@ -348,15 +387,32 @@ function buildMatrix(input) {
             case 'state':
                 range = stateTriggers.has(rule.name) ? (f.visited.includes(rule.name) ? [1, 1] : [0, 0]) : [0, 1];
                 break;
+            // Who passes or fails is the player's doing, not a fact the
+            // design tracks: it may be either.
+            case 'pass':
+            case 'fail': {
+                const v = outcomeValue(f, rule.source, rule.name);
+                range = v === YES ? [1, 1] : v === NO ? [0, 0] : [0, 1];
+                break;
+            }
             default:
                 range = [0, 0];
         }
         return flagSources.includes(rule.source) && !rule.op ? compareRange(range, '=', 1) : compareRange(range, rule.op, rule.value);
     }
 
+    // outcomeValue - whether a group asked in order has passed (or failed),
+    // or null when who is none of them.
+    function outcomeValue(f, kind, who) {
+        const group = outcomeOf.get(String(who ?? '').toLowerCase());
+        if (!group) return null;
+        return f.people[group]?.outcome === kind ? YES : NO;
+    }
+
     function triggerValue(f, text) {
         const t = api.trigger(text);
         if (!t) return NO;
+        if (t.kind === 'pass' || t.kind === 'fail') return outcomeValue(f, t.kind, t.key) ?? MAYBE;
         if (t.kind === 'case') return caseValue(f, t.key);
         if (t.kind === 'state') return f.visited.includes(t.key) ? YES : stateTriggers.has(t.key) ? NO : MAYBE;
         if (t.kind === 'break') return f.broken.includes(t.key) ? YES : NO;
@@ -377,7 +433,7 @@ function buildMatrix(input) {
             if (rule.type === 'condition') return triggerValue(f, rule.until);
             return f.opened.includes(building) ? YES : triggerValue(f, rule.until);
         }
-        const entry = street.enterables.find(e => e.name === building);
+        const entry = entryOf(building);
         if (!entry?.restricted) return YES;
         if (!entry.requires.length) return NO;
         // Opened by its REQUIRE- layers, a door stays open: only a
@@ -396,11 +452,11 @@ function buildMatrix(input) {
     // entry, as LevelDirector._openLocks reads them), opened on the facts as
     // they stand.
     function settle(f) {
-        for (const building of buildings) {
+        for (const building of doorways) {
             if (f.opened.includes(building)) continue;
             const rule = isObject(design?.restricted?.[building]) ? design.restricted[building] : null;
             if (rule && rule.until !== undefined && rule.type === 'condition') continue;
-            const entry = street.enterables.find(e => e.name === building);
+            const entry = entryOf(building);
             if (!entry?.restricted && !rule) continue;
             if (openValue(f, building) === YES) f.opened.push(building);
         }
@@ -492,6 +548,9 @@ function buildMatrix(input) {
         if (asks.has(event)) return `ask ${asks.get(event).group} "${asks.get(event).say}"`;
         const t = api.trigger(event);
         if (!t) return event;
+        if ((t.kind === 'pass' || t.kind === 'fail') && sequences.has(t.key)) {
+            return t.kind === 'pass' ? `ask ${t.key} in order` : `ask ${t.key} out of order`;
+        }
         switch (t.kind) {
             case 'enter':    return `into ${t.key}`;
             case 'exit':     return `out of ${t.key}`;
@@ -516,7 +575,7 @@ function buildMatrix(input) {
     // The level's actions, in the order the tables list them.
     const actionEvents = [];
     const addAction = event => { if (!actionEvents.includes(event)) actionEvents.push(event); };
-    for (const building of buildings) { addAction(`enter:${building}`); addAction(`exit:${building}`); }
+    for (const building of doorways) { addAction(`enter:${building}`); addAction(`exit:${building}`); }
     for (const art of scenes.values()) {
         art.breakables.forEach(piece => addAction(`break:${piece.name}`));
         art.items.forEach(item => addAction(`take:${item.name}`));
@@ -530,6 +589,10 @@ function buildMatrix(input) {
     }
     for (const group of talking) addAction(`talk:${group}`);
     for (const event of asks.keys()) addAction(event);
+    for (const group of sequences.keys()) {
+        addAction(`pass:${group}`);
+        addAction(`fail:${group}`);
+    }
     for (const { made } of combinations) if (itemNames.has(made)) addAction(`combine:${made}`);
     for (const id of itemNames) {
         if (isObject(catalog[id]) && isObject(catalog[id].use) && catalog[id].consume === true) addAction(`use:${id}`);
@@ -553,6 +616,18 @@ function buildMatrix(input) {
             return { value: YES, effect: after };
         }
         const t = api.trigger(event);
+        // A conversation asked in order, or out of order, where its people are.
+        if (t && (t.kind === 'pass' || t.kind === 'fail') && sequences.has(t.key)) {
+            const people = f.people[t.key];
+            if (!people?.out) return { value: NO, why: `${t.key} have not come` };
+            if (people.scene !== f.inside) return { value: NO, why: `${t.key} are in ${sceneName(people.scene)}` };
+            if (people.outcome) return { value: NO, why: people.outcome === 'pass' ? `${t.key} already passed` : `${t.key} ran off` };
+            const after = cloneFacts(f);
+            after.people[t.key] = { ...people, outcome: t.kind };
+            const fetch = sequences.get(t.key).fetch;
+            if (t.kind === 'pass' && fetch) after.has[fetch] = YES;
+            return { value: YES, effect: after };
+        }
         const here = f.inside;
         const inScene = key => {
             if (!where.has(key)) return { value: NO, why: 'not in this level' };
@@ -561,17 +636,18 @@ function buildMatrix(input) {
         const next = cloneFacts(f);
         switch (t?.kind) {
             case 'enter': {
-                if (!buildings.includes(t.key)) return { value: MAYBE, effect: next };
-                if (here !== null) return { value: NO, why: `the player is inside ${here}` };
+                if (!doorways.includes(t.key)) return { value: MAYBE, effect: next };
+                const from = parentOf.get(t.key) ?? null;
+                if (here !== from) return { value: NO, why: here === null ? `it is in ${from}` : `the player is inside ${here}` };
                 const open = openValue(f, t.key);
                 if (open === NO) return { value: NO, why: 'locked' };
                 next.inside = t.key;
                 return { value: open, why: open < YES ? 'locked at times' : null, effect: next };
             }
             case 'exit':
-                if (!buildings.includes(t.key)) return { value: MAYBE, effect: next };
+                if (!doorways.includes(t.key)) return { value: MAYBE, effect: next };
                 if (here !== t.key) return { value: NO, why: `the player is not inside ${t.key}` };
-                next.inside = null;
+                next.inside = parentOf.get(t.key) ?? null;
                 // The runtime keeps only the street's enemies: a crew still in
                 // the building is dropped, though its group still counts it.
                 for (const [name, g] of Object.entries(next.groups)) {
@@ -594,9 +670,13 @@ function buildMatrix(input) {
                 const at = inScene(event);
                 if (at.value === NO) return at;
                 if (f.taken.includes(t.key)) return { value: NO, why: 'already taken' };
+                // Held by a trigger: there once its who has passed or failed.
+                const trigger = heldBy.get(`${here}|${t.key}`);
+                const shown = trigger ? outcomeValue(f, trigger.outcome, trigger.who) ?? MAYBE : YES;
+                if (shown === NO) return { value: NO, why: `it appears when ${trigger.who} ${trigger.outcome === 'fail' ? 'fails' : 'passes'}` };
                 next.taken.push(t.key);
                 next.has[t.key] = YES;
-                return { value: YES, effect: next };
+                return { value: shown, effect: next };
             }
             case 'event': {
                 const at = inScene(event);
@@ -634,6 +714,7 @@ function buildMatrix(input) {
                 const people = f.people[t.key];
                 if (people) {
                     if (!people.out) return { value: NO, why: `${t.key} have not come` };
+                    if (people.outcome === 'fail') return { value: NO, why: `${t.key} ran off` };
                     return people.scene === here ? { value: YES, effect: next } : { value: NO, why: `${t.key} are in ${sceneName(people.scene)}` };
                 }
                 const g = f.groups[t.key];
@@ -821,10 +902,14 @@ function buildMatrix(input) {
             }
             outcomes.sort((a, b) => (a.step ?? 1e9) - (b.step ?? 1e9));
             const never = steps.filter(({ step, index }) => step.on === event && !firedSteps.has(index)).map(({ index }) => index);
-            // Talking to people says something, and a question sets its cases:
-            // neither does nothing, even when no step is waiting on it.
+            // Talking to people says something, a question sets its cases, and
+            // a conversation asked in order fetches its item or loses them:
+            // none of these does nothing, even when no step is waiting on it.
+            const inOrder = /^(pass|fail):/.test(event) && sequences.get(event.slice(5));
             const says = asks.has(event) ? `sets ${Object.entries(asks.get(event).set).map(([c, v]) => `${c} ${v}`).join(', ')}`
-                       : event.startsWith('talk:') && talking.has(event.slice(5)) ? 'they say something' : null;
+                       : event.startsWith('talk:') && talking.has(event.slice(5)) ? 'they say something'
+                       : inOrder && event.startsWith('pass:') ? (inOrder.fetch ? `they fetch ${inOrder.fetch}` : 'they pass')
+                       : inOrder ? 'they run off for the run' : null;
             table.actions.push({
                 event, label: labelOf(event),
                 does: outcomes.map(o => (o.step === null ? says || 'nothing' : stepText(name, o.step))),

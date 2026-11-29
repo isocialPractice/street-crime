@@ -3,6 +3,29 @@
 Every naming rule and config key on one page. Each section has a full page in
 [docs/](docs/README.md).
 
+## Controls ([controls](docs/controls.md))
+
+| Action | Default keys | Action | Default keys |
+| --- | --- | --- | --- |
+| move | arrows, WASD | run | Shift + direction |
+| punch (+ up: uppercut) | J, Z | block | hold C |
+| kick (running, PWR full: running kick) | K, X | interact (doors, items, talk) | E |
+| jump | Space | items | I, Tab |
+| pause | P, Esc | command line | Ctrl+I (fixed) |
+
+SETTINGS > CONTROLS: **KEYS** (up to two an action; Enter waits for a key, Backspace or
+Delete clears it, a key another action has moves over; Esc, Enter, Backspace, Delete
+and Ctrl+I fixed), **MOVEMENT** (`playerSpeed`, `playerRunSpeed`, `jumpSpeed`,
+`playerAirControl`, `playerAccel`), **STAMINA** (`staminaOn`, the costs, `staminaRefill`,
+what being empty blocks, `staminaEmptyDamageX`, `staminaImprove`), each with a RESET.
+Keys apply at once everywhere; MOVEMENT and STAMINA from the next GAME. Saved in
+`sc-settings`.
+
+| HUD | Is |
+| --- | --- |
+| PWR | power charge: a running kick needs it full; `powerDelay`, `powerRecharge`, `powerLimitMode` (0, 1 a stage, 2 a game), `powerLimitCount` |
+| STA | stamina, 0 to 100: attack 15, run 20 a second, jump 25; full `staminaRefill` (2 s) after the last spend; at 0 exhausted until full, 3x damage |
+
 ## Level layers ([level-naming](docs/level-naming.md))
 
 Illustrator SVG export, **Object IDs: Layer Names**. Upper-case prefixes, then `-`

@@ -23,6 +23,8 @@ function vocabularyMarkdown(game) {
     const enterTypes = game.run('LEVEL_MAP_ENTER_TYPES');
     const effects = game.run('JSON.parse(JSON.stringify(LEVEL_MAP_EFFECTS))');
     const npcTypes = game.run('LEVEL_MAP_NPC_TYPES');
+    const modifiers = game.run('({ words: LEVEL_MAP_MODIFIERS, types: LEVEL_MAP_TIMELINE_TYPES, modes: LEVEL_MAP_PLAY_MODES, '
+                             + 'outcomes: LEVEL_MAP_OUTCOMES, spawns: LEVEL_MAP_SPAWN_TYPES })');
 
     const lines = [
         '# Level design vocabulary',
@@ -60,6 +62,11 @@ function vocabularyMarkdown(game) {
     lines.push(
         `| ${code('ANIMATE.<effect>(<key>: <value>, ...)')} | effect, on any layer |`,
         `| ${code('field-npc(<who>)')} | an area only the characters it names stand in |`,
+        `| ${code('<modifier>(<words>)')} | modifier, an empty layer: ${codes(modifiers.words)} |`,
+        '',
+        `Modifier words: \`type()\` ${codes(modifiers.types)}; \`mode()\` ${codes(modifiers.modes)}; `
+        + `\`triggered(<who>, <outcome>)\` ${codes(modifiers.outcomes)}; \`spawn(<type>, <name>)\` ${codes(modifiers.spawns)}; `
+        + `\`require()\` ${codes(['keypress', 'inventory-item: <item>'])}; \`delay()\` and \`duration()\` seconds.`,
         '',
         `\`REQUIRE-<type>\` types: ${codes(requireTypes)}. \`ENTER-<type>\` types: ${codes(enterTypes)}.`,
         '',
@@ -72,7 +79,8 @@ function vocabularyMarkdown(game) {
         ...Object.entries(effects).map(([effect, def]) => {
             const words = def.keys.filter(key => Array.isArray(def[key]))
                 .map(key => `${key}: ${def[key].join(', ')}`).join('; ');
-            return `| ${code(`ANIMATE.${effect}`)} | ${codes(def.keys)} (needs ${codes(def.required)}) | ${words || '-'} |`;
+            const needs = def.needs ? def.needs.join('; ') : codes(def.required);
+            return `| ${code(`ANIMATE.${effect}`)} | ${codes(def.keys)} (needs ${needs}) | ${words || '-'} |`;
         }),
         '',
         `\`field-npc(<who>)\` names characters from \`config/npc-assets.json\`, or a type: ${codes(npcTypes)}.`,
@@ -94,6 +102,8 @@ function vocabularyMarkdown(game) {
         `| a state's \`characters\` (a draft's form: write a spawn) | ${codes(V.keys.characters)} |`,
         `| a \`talk\` conversation | ${codes(V.keys.talk)} |`,
         `| a conversation's \`ask\` question | ${codes(V.keys.talkAsk)} |`,
+        `| a conversation's \`pass\` (asked in order) | ${codes(V.keys.talkPass)} |`,
+        `| a conversation's \`fail\` (asked out of order) | ${codes(V.keys.talkFail)} |`,
         '',
         `Also read: ${Object.entries(aliases).map(([from, to]) => `${code(from)} as ${code(to)}`).join(', ')}.`,
         '',
@@ -138,6 +148,7 @@ function vocabularyMarkdown(game) {
         `| the level map | ${codes(V.triggers.map)} |`,
         `| the director | ${codes(V.triggers.director)} |`,
         `| the player | ${codes(V.triggers.player)} |`,
+        `| who passes or fails, once per run | ${codes(V.triggers.outcome || [])} |`,
         `| conditions (true while they hold) | ${codes(V.triggers.condition)} |`,
         '',
         `Kinds whose key is an item in the catalog: ${codes(V.itemTriggers)}.`,

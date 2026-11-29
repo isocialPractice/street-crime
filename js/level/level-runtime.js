@@ -43,6 +43,39 @@
 // and E opens the conversation (js/ui/talk.js). It moves with them, and ranks
 // after doors and items, before plain interact areas.
 //
+// Animated doors and cut-scenes
+// -----------------------------
+// An ENTERABLE(animate)- door's way in is its own box, reached as a door is,
+// opened as its require() says: the interact key, walking into it (Up)
+// carrying an item, or the key while carrying it; without the item it is
+// LOCKED and reports "locked:<name>". Using it holds the player facing it and
+// plays its timeline (js/level/level-map.js, Timelines), then the door's fade
+// and the swap. Its effects rest again once the player is through, so the
+// door is shut on coming back out.
+//
+// A door of type(cut-scene) plays as one: black bars slide in at the top and
+// bottom, the HUD fades out, the camera eases to the door, the timeline plays
+// (an ANIMATE.zoom scaling the view about its point, js/rendering/draw.js),
+// then the fade; nothing else moves meanwhile. After 0.3 s the interact key,
+// punch, Enter or Escape skips to the fade. Under prefers-reduced-motion the
+// bars just appear, there is no zoom, and a scale shows its end at once.
+// type(level), the default, holds the player and plays the timeline in the
+// play view.
+//
+// Passing, failing and triggers
+// -----------------------------
+// What passes or fails is reported as "pass:<who>" and "fail:<who>", once per
+// run (outcome): a layer by the event it sends (js/level/level-map.js,
+// LEVEL_MAP_OUTCOME_OF), a character by its conversation. An OBJECT- holding
+// triggered(<who>, <pass|fail>) is a trigger: what is in it waits (frames
+// unseen, effects at rest, items not there, spawn() layers not started) until
+// that outcome has happened and the player is in its scene. Then it fires,
+// reports "trigger:<name>", and its timeline plays (a cut-scene's as a door's
+// does, the camera and zoom easing back after); it stays fired for the run.
+// A spawn() layer outside a trigger starts as its scene is entered. Enemy,
+// friendly and neutral spawns are the level design's to run (takeSpawns);
+// spawn(item, ...) puts the item there.
+//
 // Trigger areas
 // -------------
 // An EVENT-<name> area reports "event:<name>" the first time the player's
@@ -62,6 +95,15 @@ const _levelInteriorScenes = new Map();
 // The way out of an interior that has no ENTER-exit of its own: its leftmost
 // strip, walked into with Left held (or E).
 const LEVEL_IMPLICIT_EXIT_W = 96;
+
+// A cut-scene's bars (each this much of the height, sliding in or out over
+// LEVEL_CUT_BARS_TIME), the camera's ease to the door, how soon it can be
+// skipped, and how long its end shows under reduced motion before the fade.
+const LEVEL_CUT_BAR          = 0.12;
+const LEVEL_CUT_BARS_TIME    = 0.3;
+const LEVEL_CUT_CAMERA_TIME  = 0.4;
+const LEVEL_CUT_SKIP_AFTER   = 0.3;
+const LEVEL_CUT_REDUCED_HOLD = 0.5;
 
 // What each ENTER type does, by the method that does it.
 const LEVEL_ENTER_HANDLERS = {
@@ -114,6 +156,12 @@ function _levelCamelName(name) {
     return name.replace(/[-_]+([a-z0-9])/gi, (_, c) => c.toUpperCase());
 }
 
+// _levelCutsceneChrome - the HUD and the controls panel faded out for a
+// cut-scene, or back (style.css, body.cutscene).
+function _levelCutsceneChrome(on) {
+    if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('cutscene', !!on);
+}
+
 class LevelMapRuntime {
     // options.enterables  enterable name (or hotspot id) -> interior path,
     //                     relative to the level folder: the test's "enterables".
@@ -128,6 +176,12 @@ class LevelMapRuntime {
         this.fade        = null;        // { phase: 'out' | 'wait' | 'in', t, swap, ready }
         this.active      = null;        // the hotspot the player can use right now
         this.unlocked    = new Set();   // RESTRICTED names opened this run
+        this.play        = null;        // an animated door being used, or a trigger's cut-scene
+        this.bars        = 0;           // a cut-scene's bars, 0 (none) to 1 (in)
+        this.outcomes    = new Set();   // "pass:<who>" and "fail:<who>" this run, lower case, with aliases
+        this.aliases     = new Map();   // a reported outcome -> the other names it answers to
+        this.spawns      = [];          // spawn() layers started, waiting for the level design (takeSpawns)
+        _levelCutsceneChrome(false);
         this._enterScene(stageData);
     }
 
@@ -135,13 +189,17 @@ class LevelMapRuntime {
         this._updateAnimations();
         this._updateLayers(dt);
         for (const item of this.items) item.update(dt);
-        for (const npc of this.npcs()) npc.update(dt, player);
+        // In a cut-scene nobody else moves.
+        if (!this.holdsWorld()) for (const npc of this.npcs()) npc.update(dt, player);
         for (const piece of this.breakables) {
             if (piece.broken) this._report('break', piece.name);
         }
+        this._updateBars(dt);
+        this._updateTriggers(dt);
+        if (this.play) this._updatePlay(dt, player);
         if (this.fade) {
             this._updateFade(dt, player);
-        } else if (player) {
+        } else if (player && !this.play) {
             this._updateEventAreas(player);
             this._updateHotspots(dt, player);
         }
@@ -177,7 +235,51 @@ class LevelMapRuntime {
     // that can happen more than once: a gate mended and broken again, a group
     // spawned again, a case that turns false and back.
     forget(...events) {
-        for (const event of events) this.reported.delete(event);
+        for (const event of events) {
+            this.reported.delete(event);
+            const lower = String(event).toLowerCase();
+            if (!this.outcomes.has(lower)) continue;
+            this.outcomes.delete(lower);
+            for (const alias of this.aliases.get(lower) || []) this.outcomes.delete(alias);
+            this.aliases.delete(lower);
+        }
+    }
+
+    // ── Passing and failing ───────────────────────────────────────────────────
+    // outcome - something passed or failed: kind "pass" or "fail", who the
+    // name it reports under (a character's group, else its name), aliases the
+    // other names a trigger or a condition may know it by (the character's
+    // own name). Reported once per run.
+    outcome(kind, who, aliases = []) {
+        if (kind !== 'pass' && kind !== 'fail' || !who) return;
+        const event = `${kind}:${String(who).toLowerCase()}`;
+        const also = aliases.filter(Boolean).map(name => `${kind}:${String(name).toLowerCase()}`);
+        this.outcomes.add(event);
+        also.forEach(alias => this.outcomes.add(alias));
+        if (also.length) this.aliases.set(event, also);
+        this._report(kind, who);
+    }
+
+    // hasOutcome - whether who has passed (or failed) this run, by any of
+    // its names, in any case.
+    hasOutcome(kind, who) {
+        return this.outcomes.has(`${kind}:${String(who ?? '').toLowerCase()}`);
+    }
+
+    // sameOutcome - whether a reported outcome ("fail:office-staff") is also
+    // who's ("fail:SecretiveSecretary").
+    sameOutcome(event, who) {
+        const lower = String(event).toLowerCase();
+        const kind = lower.split(':')[0];
+        return lower === `${kind}:${String(who).toLowerCase()}` || (this.aliases.get(lower) || []).includes(`${kind}:${String(who).toLowerCase()}`);
+    }
+
+    // takeSpawns - the spawn() layers started since last asked, as
+    // [{ spawn, stage }], for the level design to run.
+    takeSpawns() {
+        const out = this.spawns;
+        this.spawns = [];
+        return out;
     }
 
     // resetBreakable - a BREAKABLE whole again, in every scene of the run that
@@ -235,21 +337,30 @@ class LevelMapRuntime {
             state.layers.clear();
             state.items = levelMapItems(scene);
             state.npcs = [];
+            state.triggers.clear();
+            state.layerItems.clear();
         }
         this.unlocked.clear();
         this.reported.clear();
+        this.outcomes.clear();
+        this.aliases.clear();
+        this.spawns = [];
+        this.play = null;
+        _levelCutsceneChrome(false);
         enemies    = [];
         pickups    = [];
         effects    = [];
         breakables = this.breakables;
         this.items = this.sceneStates.get(this.stage.scene).items;
         this.hotspots = this._sceneHotspots(this.stage.scene);
+        // A run started over: the scene's own spawn() layers start again.
+        for (const spawn of this.stage.scene?.map?.spawns || []) if (!spawn.trigger) this._startSpawn(spawn);
     }
 
     // ── Items ─────────────────────────────────────────────────────────────────
     // worldItems - the items lying in the scene the player is in, not taken.
     worldItems() {
-        return this.items.filter(item => !item.taken);
+        return this.items.filter(item => !item.taken && !item.waiting);
     }
 
     // ── Friendly and neutral characters ───────────────────────────────────────
@@ -264,6 +375,14 @@ class LevelMapRuntime {
         const state = this.sceneStates.get(scene);
         if (state) state.npcs.push(npc);
         return npc;
+    }
+
+    // removeNpc - a character gone from its scene for the rest of the run,
+    // as one that ran out through a door.
+    removeNpc(scene, npc) {
+        const state = this.sceneStates.get(scene);
+        if (state) state.npcs = state.npcs.filter(other => other !== npc);
+        this.talkSpots.delete(npc);
     }
 
     // nearby - what lies within range px of the player's feet, nearest first,
@@ -287,7 +406,7 @@ class LevelMapRuntime {
         const down = (rect, gap) => ({ x: rect.x, y: rect.y, w: rect.w, h: rect.h + (gap || 0) });
         for (const spot of this.hotspots) {
             if (spot.kind === 'item') {
-                if (!spot.item.taken) add('item', spot.key, spot.rect, { ref: spot.item });
+                if (!spot.item.taken && !spot.item.waiting) add('item', spot.key, spot.rect, { ref: spot.item });
             } else if (spot.kind === 'enter') {
                 add('door', spot.key, down(spot.rect, spot.gap), { ref: spot, type: spot.type, enterable: spot.enterable });
             } else {
@@ -359,8 +478,14 @@ class LevelMapRuntime {
         this.fade.ready = true;
     }
 
-    _spotLocked(spot) {
-        return !!spot && spot.kind === 'enter' && spot.restricted && this.isLocked(spot.key);
+    // _spotLocked - whether a door will not open: a RESTRICTED one still
+    // locked, or an animated one whose require() names an item the player is
+    // not carrying.
+    _spotLocked(spot, who = typeof player !== 'undefined' ? player : null) {
+        if (!spot || spot.kind !== 'enter') return false;
+        if (spot.restricted && this.isLocked(spot.key)) return true;
+        const item = spot.door?.require?.item;
+        return !!item && !who?.inventory?.has(item);
     }
 
     // ── Trigger areas ─────────────────────────────────────────────────────────
@@ -395,15 +520,20 @@ class LevelMapRuntime {
         this.stage = stage;
         this.sceneStartedAt = performance.now() / 1000;
         const scene = stage?.scene;
+        // A sequence of frames plays once, from here.
+        for (const anim of levelSceneAnimations(scene)) anim.startT = this.sceneStartedAt;
         if (!this.sceneStates.has(scene)) {
             // layers: layer id -> { x, y, move }, offsets in world px
             // items: what lies there to take, as WorldItems; taken ones stay
             // taken for the run, so going out and back in never brings one back
             // npcs: the friendly and neutral characters in it (js/entities/
             // npc.js), who stay where they were while the player is elsewhere
+            // triggers: trigger id -> { t, lead, started } once it has fired
+            // layerItems: the spawn(item, ...) layers that have put theirs down
             this.sceneStates.set(scene, {
                 breakables: levelMapBreakables(scene), layers: new Map(),
                 items: levelMapItems(scene, this.notify), npcs: [],
+                triggers: new Map(), layerItems: new Set(),
             });
         }
         this.breakables = this.sceneStates.get(scene).breakables;
@@ -416,6 +546,9 @@ class LevelMapRuntime {
         this.pushSpot   = null;
         this.pushT      = 0;
         this.talkSpots  = new Map();   // character -> its E: TALK hotspot
+        // spawn() layers outside a trigger start as the scene is entered; the
+        // level design does not start one already running there.
+        for (const spawn of scene?.map?.spawns || []) if (!spawn.trigger) this._startSpawn(spawn);
     }
 
     _sceneHotspots(scene) {
@@ -423,7 +556,7 @@ class LevelMapRuntime {
         const spots = (map?.hotspots || []).map(h => ({
             kind: 'enter', type: h.type, id: h.id, key: h.enterable || h.id,
             enterable: h.enterable, restricted: !!h.restricted, rect: h.world, push: h.push,
-            gap: levelFieldGapBelow(this.stage, h.world),
+            gap: levelFieldGapBelow(this.stage, h.world), animated: !!h.animated, door: h.door || null,
         }));
         for (const object of map?.objects || []) {
             if (object.children.length) continue;
@@ -468,7 +601,8 @@ class LevelMapRuntime {
         let best = null;
         let bestScore = Infinity;
         for (const npc of this.npcs()) {
-            if (npc.unheld) continue;
+            // Walking in, or running off: not to be talked to.
+            if (npc.unheld || npc.reaction?.going) continue;
             const across = Math.max(npc.x - (player.x + player.w), player.x - (npc.x + npc.w), 0);
             const depth = Math.abs(npc.y + npc.h - (player.y + player.h));
             if (across > CFG.npcTalkReach || depth > CFG.npcTalkDepth) continue;
@@ -494,7 +628,7 @@ class LevelMapRuntime {
         const spots = talk ? [...this.hotspots.filter(spot => spot.kind !== 'interact'), talk,
                               ...this.hotspots.filter(spot => spot.kind === 'interact')] : this.hotspots;
         for (const spot of spots) {
-            if (spot.item?.taken) continue;
+            if (spot.item?.taken || spot.item?.waiting) continue;
             if (spot === talk) {
                 if (!active && !player.held) active = spot;
                 continue;
@@ -513,11 +647,11 @@ class LevelMapRuntime {
         }
         if (!active) return;
 
-        const pushing = active.push === 'up'   ? (Keys['ArrowUp'] || Keys['KeyW'])
-                      : active.push === 'left' ? (Keys['ArrowLeft'] || Keys['KeyA'])
+        const pushing = active.push === 'up'   ? actionHeld('up')
+                      : active.push === 'left' ? actionHeld('left')
                       : false;
         this.pushT = pushing ? this.pushT + dt : 0;
-        if (JustPressed['KeyE'] || (active.push && this.pushT >= CFG.enterHoldTime)) {
+        if (actionPressed('interact') || (active.push && this.pushT >= CFG.enterHoldTime)) {
             this.pushT = 0;
             this._use(active, player);
         }
@@ -544,13 +678,13 @@ class LevelMapRuntime {
         }
         // Reported on every try, like going through a door: each one is the
         // player doing something, not the level noticing a state.
-        if (this._spotLocked(spot)) {
+        if (this._spotLocked(spot, player)) {
             levelMapEmit('locked', spot.key);
             this.armed.set(spot, false);
             this.active = null;
             return;
         }
-        const method = LEVEL_ENTER_HANDLERS[spot.type];
+        const method = spot.animated ? '_useAnimatedDoor' : LEVEL_ENTER_HANDLERS[spot.type];
         const went = method ? this[method](spot, player) : false;
         if (!method) this.notify(`${spot.id}: ENTER type "${spot.type}" has no handler`);
         if (!went) {
@@ -563,23 +697,304 @@ class LevelMapRuntime {
     _enterBuilding(spot, player) {
         const path = this._interiorPath(spot);
         if (!path) return false;
-        const outer = this.stage;
-        const scene = this._interiorScene(path, outer.scene);
-        this._startFade(player, scene, () => {
-            this.stack.push({ stage: outer, key: spot.key, door: spot.rect, doorGap: spot.gap || 0, camX: cam.x,
-                              enemies, breakables, pickups });
-            const stage = { name: `${outer.name} > ${spot.key}`, scene, levelMap: outer.levelMap };
-            currentStageData = stage;
-            enemies = [];
-            effects = [];
-            pickups = [];
-            cam.x   = 0;
-            this._enterScene(stage);
-            breakables = this.breakables;
-            this._placeInInterior(player);
-            levelMapEmit('enter', spot.key);
-        });
+        const scene = this._interiorScene(path, this.stage.scene);
+        this._startFade(player, scene, () => this._swapInto(spot, scene, player));
         return true;
+    }
+
+    // _swapInto - the middle of a door's fade: the scene left behind kept on
+    // the stack (the camera where it was, so coming back out finds it), the
+    // interior made the scene, the player at its way out.
+    _swapInto(spot, scene, player) {
+        const outer = this.stage;
+        this.stack.push({ stage: outer, key: spot.key, door: spot.rect, doorGap: spot.gap || 0,
+                          camX: this.play?.camFrom ?? cam.x, enemies, breakables, pickups });
+        const stage = { name: `${outer.name} > ${spot.key}`, scene, levelMap: outer.levelMap };
+        currentStageData = stage;
+        enemies = [];
+        effects = [];
+        pickups = [];
+        cam.x   = 0;
+        this._enterScene(stage);
+        breakables = this.breakables;
+        this._placeInInterior(player);
+        levelMapEmit('enter', spot.key);
+    }
+
+    // ── Animated doors ────────────────────────────────────────────────────────
+    // _useAnimatedDoor - an ENTERABLE(animate)- door used: the player held
+    // facing it while its timeline plays, then the fade into its interior. A
+    // cut-scene brings its bars in and the camera to the door first, over
+    // LEVEL_CUT_CAMERA_TIME (the lead); a level door starts at once.
+    _useAnimatedDoor(spot, player) {
+        const path = this._interiorPath(spot);
+        if (!path || !spot.door) return false;
+        const scene = this._interiorScene(path, this.stage.scene);
+        const cut = spot.door.type === 'cut-scene';
+        const reduced = levelEffectReducedMotion();
+        const r = spot.rect;
+        const width = this.stage.scene?.worldWidth || W;
+        this.play = {
+            kind: 'door', spot, door: spot.door, entry: spot.id, scene, player, cut, reduced,
+            t: 0, lead: cut && !reduced ? LEVEL_CUT_CAMERA_TIME : 0, fading: false,
+            camFrom: cam.x, camTo: cut ? Math.max(0, Math.min(width - W, r.x + r.w * 0.5 - W * 0.5)) : cam.x,
+        };
+        this.active = null;
+        if (player) {
+            player.vx = player.vy = 0;
+            player.isRun = false;
+            if (player.grounded && !player.busy) player.setState('idle');
+            player.facing = r.x + r.w * 0.5 < player.x + player.w * 0.5 ? -1 : 1;
+            player.holdT = Math.max(player.holdT, 0.1);
+        }
+        if (cut) _levelCutsceneChrome(true);
+        return true;
+    }
+
+    // playTime - seconds into the playing door's timeline, after the lead.
+    // Under reduced motion it is already over.
+    playTime() {
+        const play = this.play;
+        if (!play) return 0;
+        return play.reduced ? Infinity : Math.max(0, play.t - play.lead);
+    }
+
+    _updatePlay(dt, player) {
+        const play = this.play;
+        play.t += dt;
+        if (player) {
+            player.holdT = Math.max(player.holdT, 0.05);
+            player.vx = player.vy = 0;
+        }
+        // A trigger's cut-scene, over: the camera and the zoom ease back, and
+        // play goes on.
+        if (play.back) {
+            play.back.t += dt;
+            const k = play.reduced ? 1 : levelLayerEase('ease-in-out', play.back.t / LEVEL_CUT_CAMERA_TIME);
+            cam.x = play.back.camAt + (play.camFrom - play.back.camAt) * k;
+            if (k >= 1) {
+                this.play = null;
+                _levelCutsceneChrome(false);
+            }
+            return;
+        }
+        if (play.cut) {
+            const k = play.reduced ? 1 : levelLayerEase('ease-in-out', play.t / LEVEL_CUT_CAMERA_TIME);
+            cam.x = play.camFrom + (play.camTo - play.camFrom) * k;
+        }
+        if (play.fading) return;
+        const t = this.playTime();
+        for (const step of play.door.timeline) {
+            if (step.kind === 'scale' && step.duration > 0 && t >= step.end) this._report('animate', step.name);
+        }
+        if (play.cut && play.t >= LEVEL_CUT_SKIP_AFTER
+            && (actionPressed('interact') || actionPressed('punch') || JustPressed.Enter || JustPressed.NumpadEnter)) {
+            this.skipCutscene();
+            return;
+        }
+        const end = play.reduced ? LEVEL_CUT_REDUCED_HOLD : play.lead + play.door.length;
+        if (play.t >= end) {
+            if (play.kind === 'trigger') this._easeBack();
+            else this._playThrough();
+        }
+    }
+
+    // _easeBack - a trigger's cut-scene done (or skipped): from where the
+    // camera and the zoom are, back to the play view.
+    _easeBack() {
+        const play = this.play;
+        if (!play || play.back) return;
+        play.back = { t: 0, camAt: cam.x, zoom: this.viewZoom() || { factor: 1, x: 0, y: 0 } };
+        // A skipped one's timeline is over all the same.
+        if (play.run) play.run.t = Math.max(play.run.t, play.run.lead + play.door.length);
+    }
+
+    // ── Triggers ──────────────────────────────────────────────────────────────
+    // _updateTriggers - the triggers of the scene the player is in: each fires
+    // the first time its outcome has happened (and nothing else is playing),
+    // then plays its timeline, starting its spawn() layers and items as it
+    // reaches them.
+    _updateTriggers(dt) {
+        const scene = this.stage?.scene;
+        const state = this.sceneStates.get(scene);
+        if (!state) return;
+        for (const trigger of scene?.map?.triggers || []) {
+            let run = state.triggers.get(trigger.id);
+            if (!run) {
+                if (this.play || this.fade || !this.hasOutcome(trigger.outcome, trigger.who)) continue;
+                const reduced = levelEffectReducedMotion();
+                const cut = trigger.type === 'cut-scene';
+                run = { t: 0, lead: cut && !reduced ? LEVEL_CUT_CAMERA_TIME : 0, reduced: cut && reduced, started: new Set() };
+                state.triggers.set(trigger.id, run);
+                this._report('trigger', trigger.name);
+                if (cut) this._playTrigger(trigger, run);
+            } else {
+                run.t += dt;
+            }
+            const at = run.reduced ? Infinity : run.t - run.lead;
+            for (const step of trigger.timeline) {
+                if (run.started.has(step.id) || at < step.start) continue;
+                if (step.kind === 'spawn') {
+                    run.started.add(step.id);
+                    const spawn = scene.map.spawns.find(entry => entry.id === step.id);
+                    if (spawn) this._startSpawn(spawn);
+                } else if (step.kind === 'item') {
+                    run.started.add(step.id);
+                    const item = state.items.find(entry => entry.id === step.id);
+                    if (item) item.waiting = false;
+                }
+            }
+        }
+    }
+
+    // _playTrigger - a trigger of type(cut-scene): bars in, the HUD out, the
+    // camera to the trigger's box, its timeline, then back (_easeBack).
+    _playTrigger(trigger, run) {
+        const p = typeof player !== 'undefined' ? player : null;
+        const r = trigger.world;
+        const width = this.stage.scene?.worldWidth || W;
+        this.play = {
+            kind: 'trigger', trigger, run, door: { timeline: trigger.timeline, length: trigger.length },
+            entry: trigger.id, player: p, cut: true, reduced: run.reduced, t: 0, lead: run.lead, fading: false,
+            camFrom: cam.x, camTo: Math.max(0, Math.min(width - W, r.x + r.w * 0.5 - W * 0.5)), back: null,
+        };
+        this.active = null;
+        if (p) {
+            p.vx = p.vy = 0;
+            p.isRun = false;
+            if (p.grounded && !p.busy) p.setState('idle');
+            p.holdT = Math.max(p.holdT, 0.1);
+        }
+        _levelCutsceneChrome(true);
+    }
+
+    // _startSpawn - a spawn() layer starting: an item put down once per run,
+    // as an INVENTORY- would lie there; anyone else handed to the level
+    // design, which runs its group (or says it has none).
+    _startSpawn(spawn) {
+        const scene = this.stage?.scene;
+        const state = this.sceneStates.get(scene);
+        if (spawn.type === 'item') {
+            if (!state || state.layerItems.has(spawn.id)) return;
+            state.layerItems.add(spawn.id);
+            const box = spawn.world;
+            const x = box ? box.x + box.w * 0.5 : (typeof player !== 'undefined' && player ? player.x + player.w * 0.5 : W * 0.5);
+            const y = box ? box.y + box.h : (typeof player !== 'undefined' && player ? player.y + player.h : H * 0.8);
+            const item = typeof itemFor === 'function' ? itemFor(spawn.name) : null;
+            if (!item) this.notify(`${spawn.id}: the item catalog has no "${spawn.name}"`);
+            this.items.push(new WorldItem({ item: item || spawn.name, x, y, id: spawn.id }));
+            this.hotspots = this._sceneHotspots(scene);
+            return;
+        }
+        this.spawns.push({ spawn, stage: this.stage });
+    }
+
+    // _playThrough - the door's fade and swap. The play (its zoom, the bars)
+    // holds until the screen is black; then the interior opens at the normal
+    // view and the door's effects rest again.
+    _playThrough() {
+        const play = this.play;
+        if (!play || play.fading) return;
+        play.fading = true;
+        this._startFade(play.player, play.scene, () => {
+            this._swapInto(play.spot, play.scene, play.player);
+            this.play = null;
+            _levelCutsceneChrome(false);
+        });
+    }
+
+    // skipCutscene - jump a cut-scene on to its fade, once it has run
+    // LEVEL_CUT_SKIP_AFTER. Escape asks here before it pauses
+    // (js/core/input.js); true when it was taken.
+    skipCutscene() {
+        const play = this.play;
+        if (!play?.cut || play.fading || play.back || play.t < LEVEL_CUT_SKIP_AFTER) return false;
+        play.skipped = true;
+        if (play.kind === 'trigger') this._easeBack();
+        else this._playThrough();
+        return true;
+    }
+
+    // holdsWorld - a cut-scene playing: enemies, characters and the level
+    // design wait (game.js). holdsCamera - the camera is the cut-scene's.
+    holdsWorld()  { return !!this.play?.cut; }
+    holdsCamera() { return !!this.play?.cut; }
+
+    // effectTime - how long an effect has been playing, in seconds, or null
+    // while it waits at rest. One in an animated door plays from its place in
+    // the timeline while the door is being used, and rests otherwise; one in a
+    // trigger waits for the trigger; a scale or a zoom anywhere else plays
+    // from when its scene was entered, after its delay; the rest run on the
+    // wall clock.
+    effectTime(effect, scene = this.stage?.scene) {
+        const now = performance.now() / 1000;
+        if (effect.container) return this.containerTime(effect.container, effect.id, scene);
+        if (effect.effect === 'scale' || effect.effect === 'zoom') {
+            if (scene !== this.stage?.scene) return null;
+            const t = now - this.sceneStartedAt - (effect.timing?.delay || 0);
+            return t >= 0 ? t : null;
+        }
+        return now;
+    }
+
+    // containerTime - how long a timed layer in an animated door or a trigger
+    // has been playing, from its place in the timeline, or null while it
+    // waits. A door's play while it is used, and not after; a trigger's from
+    // when it fired, after its cut-scene's lead, for the rest of the run.
+    containerTime(container, id, scene = this.stage?.scene) {
+        let timeline;
+        let t;
+        if (container.kind === 'door') {
+            const play = this.play;
+            if (!play || play.kind !== 'door' || play.entry !== container.id || scene !== this.stage?.scene) return null;
+            timeline = play.door.timeline;
+            t = this.playTime();
+        } else {
+            const run = this.sceneStates.get(scene)?.triggers.get(container.id);
+            const trigger = run && scene?.map?.triggers.find(entry => entry.id === container.id);
+            if (!trigger) return null;
+            timeline = trigger.timeline;
+            t = run.reduced ? Infinity : run.t - run.lead;
+        }
+        const step = timeline.find(s => s.id === id);
+        if (!step) return null;
+        const since = t - step.start;
+        return since >= 0 ? since : null;
+    }
+
+    // viewZoom - the view's zoom while a door plays one, as { factor, x, y },
+    // x, y the screen point it scales about (the zoom layer's point at rest);
+    // null at the normal view, and always under reduced motion.
+    viewZoom() {
+        const play = this.play;
+        if (!play || play.reduced) return null;
+        const scene = this.stage?.scene;
+        let zoom = null;
+        if (play.back) {
+            const k = levelLayerEase('ease-in-out', play.back.t / LEVEL_CUT_CAMERA_TIME);
+            const factor = play.back.zoom.factor + (1 - play.back.zoom.factor) * k;
+            return factor !== 1 ? { ...play.back.zoom, factor } : null;
+        }
+        for (const step of play.door.timeline) {
+            if (step.kind !== 'zoom') continue;
+            const effect = scene?.map?.effects.find(e => e.id === step.id);
+            if (!effect || effect.inactive || !effect.pivotWorld) continue;
+            const t = this.playTime() - step.start;
+            if (t < 0) continue;
+            zoom = { factor: levelEffectZoom(effect, levelEffectProgress(effect, t)),
+                     x: effect.pivotWorld.x - cam.x * (scene.parallax ?? 1), y: effect.pivotWorld.y };
+        }
+        return zoom && zoom.factor !== 1 ? zoom : null;
+    }
+
+    // _updateBars - a cut-scene's bars sliding toward in or out; under
+    // reduced motion they are simply there or not.
+    _updateBars(dt) {
+        const want = this.play?.cut ? 1 : 0;
+        if (this.bars === want) return;
+        if (levelEffectReducedMotion()) { this.bars = want; return; }
+        const step = dt / LEVEL_CUT_BARS_TIME;
+        this.bars = want > this.bars ? Math.min(want, this.bars + step) : Math.max(want, this.bars - step);
     }
 
     _exitScene(spot, player) {
@@ -617,17 +1032,21 @@ class LevelMapRuntime {
     }
 
     // _interiorPath - the interior a building's door leads to: the test's
-    // "enterables" entry, else enterables/<name>.svg in the level folder, else
-    // the camelCase name. Null, after saying where it looked, when none exists.
+    // "enterables" entry (written from the level's own folder, for an
+    // interior inside an interior too), else enterables/<name>.svg in the
+    // folder of the scene the door is in, else the camelCase name
+    // (levelMapInteriorPaths). Null, after saying where it looked, when none
+    // exists.
     _interiorPath(spot) {
-        const dir = this.stage.scene.levelDir || '';
+        const scene = this.stage.scene;
+        const tried = levelMapInteriorPaths(spot.enterable || '', {
+            levelDir: scene.levelDir || '', levelRoot: scene.levelRoot ?? scene.levelDir ?? '',
+            enterables: spot.enterable ? this.options.enterables : null,
+        });
         const configured = this.options.enterables?.[spot.key];
-        const tried = [];
-        if (typeof configured === 'string' && configured.trim()) tried.push(dir + configured.trim());
-        if (spot.enterable) {
-            tried.push(`${dir}enterables/${spot.enterable}.svg`);
-            const camel = _levelCamelName(spot.enterable);
-            if (camel !== spot.enterable) tried.push(`${dir}enterables/${camel}.svg`);
+        if (!spot.enterable && typeof configured === 'string' && configured.trim()) {
+            const path = configured.trim();
+            tried.push(/^(assets|config)\//.test(path) ? path : (scene.levelRoot ?? scene.levelDir ?? '') + path);
         }
         const found = tried.find(path => _levelMapReadSvg(path) !== null);
         if (found) return found;
@@ -638,16 +1057,25 @@ class LevelMapRuntime {
     }
 
     // An interior is laid out like the level it opens from: the same section
-    // width and height, and the same folder for its own animated pieces.
+    // width and height. Its own folder is the enterables/ folder it lies in,
+    // in the scene it opens from, so what it opens is in <its folder>/
+    // enterables/ and its frames in <its folder>/objects/, then in the folders
+    // of the scenes around it, nearest first. A test's "enterables" swaps
+    // which art is drawn, not where the interior sits in the level.
     _interiorScene(path, outerScene) {
-        const key = [path, outerScene.sectionWorldWidth, outerScene.worldHeight].join('|');
+        const levelDir = `${outerScene.levelDir || ''}enterables/`;
+        const enterables = this?.options?.enterables || null;
+        const key = [path, levelDir, outerScene.sectionWorldWidth, outerScene.worldHeight].join('|');
         if (!_levelInteriorScenes.has(key)) {
             const scene = createSvgScene({
                 path,
                 worldWidth:  outerScene.sectionWorldWidth,
                 worldHeight: outerScene.worldHeight,
                 levelMap:    true,
-                levelDir:    outerScene.levelDir,
+                levelDir,
+                levelDirs:   [levelDir, ...(outerScene.levelDirs || [outerScene.levelDir || ''])],
+                levelRoot:   outerScene.levelRoot ?? outerScene.levelDir ?? '',
+                enterables,
             });
             (scene.map?.warnings || []).forEach(text => console.warn('[level-map] %s: %s', path, text));
             _levelInteriorScenes.set(key, scene);
@@ -725,12 +1153,14 @@ class LevelMapRuntime {
         if (this.fade || !this.active || !player) return;
         // Not under a window: a conversation or an item's message is the answer to it.
         if (typeof GameUI !== 'undefined' && GameUI.isOpen()) return;
-        const label = this.active.kind === 'interact'  ? 'E: INTERACT'
-                    : this.active.kind === 'item'      ? 'E: CHECK'
-                    : this.active.kind === 'talk'      ? 'E: TALK'
-                    : this._spotLocked(this.active)    ? 'E: LOCKED'
-                    : this.active.type === 'exit'      ? 'E: EXIT'
-                    : 'E: ENTER';
+        // The interact key in use (E by default, SETTINGS > CONTROLS > KEYS).
+        const what  = this.active.kind === 'interact'  ? 'INTERACT'
+                    : this.active.kind === 'item'      ? 'CHECK'
+                    : this.active.kind === 'talk'      ? 'TALK'
+                    : this._spotLocked(this.active)    ? 'LOCKED'
+                    : this.active.type === 'exit'      ? 'EXIT'
+                    : 'ENTER';
+        const label = `${keyLabel('interact')}: ${what}`;
         // Over the head as drawn: the sprite stands on the feet and is taller
         // than the hit box, so the box's top would put the prompt on the chest.
         const img = player.getImg();
@@ -746,6 +1176,16 @@ class LevelMapRuntime {
         ctx.fillStyle = '#ffd700';
         ctx.fillText(label, x, y);
         ctx.restore();
+    }
+
+    // drawBars - a cut-scene's black bars, top and bottom, over the scene
+    // and the fade, never zoomed.
+    drawBars() {
+        if (!(this.bars > 0)) return;
+        const h = Math.round(H * LEVEL_CUT_BAR * levelLayerEase('ease-out', this.bars));
+        ctx.fillStyle = '#000';
+        ctx.fillRect(-10, -10, W + 20, h + 10);
+        ctx.fillRect(-10, H - h, W + 20, h + 10);
     }
 
     drawFade() {
@@ -832,6 +1272,7 @@ class LevelMapRuntime {
             if (cycle > 0 && elapsed >= cycle) this._report('animate', anim.assetName);
         }
         for (const effect of this.stage?.scene?.map?.effects || []) {
+            if (effect.container) continue;   // reported as its door or trigger plays it
             const cycle = levelEffectCycleSeconds(effect, levelEffectSettings(this.stage, effect));
             if (cycle > 0 && elapsed >= cycle) this._report('animate', effect.name);
         }

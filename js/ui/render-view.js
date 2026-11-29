@@ -356,11 +356,18 @@ const renderViewPauseMenu = new Menu({
         el: 'rv-pause-settings',
         back: () => renderViewPauseMenu.show('main', 'rv-p-settings'),
         items: [
+            { id: 'rv-p-set-controls',   start: () => renderViewPauseMenu.show('controls') },
             { id: 'rv-p-set-difficulty', start: () => changeSetting('difficulty', 1),
               change: dir => changeSetting('difficulty', dir) },
             { id: 'rv-p-settings-back', start: () => renderViewPauseMenu.show('main', 'rv-p-settings') },
         ],
     },
+    // CONTROLS, KEYS and MOVEMENT, as in the game (js/ui/controls-menu.js).
+    ...controlsMenuLists({ menu: () => renderViewPauseMenu, prefix: 'rvc',
+                           container: document.getElementById('rv-controls-lists'),
+                           listClass: 'rv-menu', btnClass: 'rv-menu-btn', valueClass: 'rv-menu-value',
+                           noteClass: 'controls-note rv-menu-note',
+                           back: { list: 'settings', id: 'rv-p-set-controls' } }),
     debug: {
         el: 'rv-pause-debug',
         back: () => renderViewPauseMenu.show('main', 'rv-p-debug-modes'),
@@ -393,7 +400,12 @@ function renderViewPause(open) {
 // pause menu takes the keys while it is open, and otherwise Left and Right
 // change the character.
 function _renderViewKey(e) {
-    if (e.code === 'KeyP' || e.code === 'Escape') {
+    // KEYS waiting for a key to map: the menu takes it, whatever it is.
+    if (Menu.grabbing) {
+        renderViewPauseMenu.onKey(e);
+        return;
+    }
+    if (isActionKey('pause', e.code) || e.code === 'Escape') {
         e.preventDefault();
         if (_renderViewPaused && e.code === 'Escape' && renderViewPauseMenu.back()) return;
         renderViewPause(!_renderViewPaused);
@@ -412,6 +424,7 @@ function _renderViewKey(e) {
 function _renderViewWirePause() {
     renderViewPauseMenu.wire();
     showSettingValues();
+    showControlsHint();
     document.getElementById('rv-pause-btn').addEventListener('click', () => renderViewPause(!_renderViewPaused));
     window.addEventListener('keydown', _renderViewKey);
 }

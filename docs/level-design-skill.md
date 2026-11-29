@@ -20,8 +20,9 @@ Also as a [quickstart](level-design-skill_quickstart.md) and a
    do not yet).
 3. Writes a **brief**: the level in plain words, with every beat numbered.
 4. Picks a technique for each beat from its pattern library: locked doors and keys,
-   rooms that clear, ambushes, crews that run off or come back, items that decide
-   what happens, LOOK and TALK.
+   rooms that clear, ambushes, crews that run off or come back, endless waves, items
+   that decide what happens, people who answer and someone who must be asked in the
+   right order, alarms, doors that play as a cut-scene, LOOK and TALK.
 5. Writes the design, then checks it with the same code SANDBOX TEST runs, and with
    a table of what every player action does in every state, until nothing is left
    that the brief does not mean.
@@ -295,15 +296,15 @@ Every technique has a design that is checked by running it:
 
 | About | Built |
 | --- | --- |
-| places | key and locked door; a lock that follows what is carried; the room clears; locks behind you while they stand; a step on the ground; a door that slides open; rooms behind doors |
-| people | out of a door one by one; ambush on the way out, every time; ambush when you take it; they remember (come back with their health); a look and a run; talking brings friends; a recolored copy of an enemy |
+| places | key and locked door; a lock that follows what is carried; the room clears; locks behind you while they stand; a step on the ground; a door that slides open; rooms behind doors, and rooms inside them; a door that plays (a cut-scene) |
+| people | out of a door one by one; ambush on the way out, every time; ambush when you take it; they remember (come back with their health); a look and a run; waves that never stop; talking brings friends; a recolored copy of an enemy; a shopkeeper who answers; a question that opens the way; ask the right way (in order, or they run); an alarm when it goes wrong |
 | things | something to take; it decides the ending; combining two items; use it now; room in your pockets |
 | words and story | LOOK at anything; story flags, and putting things back; starting over; no dead ends |
 
-**Planned**, and said so whenever asked for: characters who will not fight, item
-storage, each level's own items, a map of which doors are open, a spent key freeing
-its slot, weapons, showing and hiding layers, a trigger area that fires every time,
-rooms inside rooms, points, and a narrator's line. Its
+**Planned**, and said so whenever asked for: characters who follow the player or run
+from a fight, item storage, each level's own items, a map of which doors are open, a
+spent key freeing its slot, weapons, showing and hiding layers, a trigger area that
+fires every time, zooming the play view, points, and a narrator's line. Its
 [pitfalls](../skills/level-design/references/pitfalls.md) list the mistakes earlier
 levels made.
 

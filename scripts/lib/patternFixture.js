@@ -8,7 +8,8 @@
 //   ENTERABLE-corner-shop    open; inside: the key (counter), batteries (shelf)
 //     shop-shutter           a layer a design can slide (animate-layers)
 //   RESTRICTED-back-room     locked until the design opens it; inside: the
-//                            flashlight (workbench)
+//                            flashlight (workbench), and back-door, a plain
+//                            layer (somewhere to run to)
 //   RESTRICTED-storeroom     REQUIRE-item-key; inside: a bandage (locker) and
 //                            OBJECT-safe, an interact area
 //   OBJECT-front-grille      holds BREAKABLE-front-grille
@@ -61,6 +62,7 @@ const FILES = {
     ]),
     [`${DIR}enterables/back-room.svg`]: room([
         '  <g id="OBJECT-workbench"><rect x="400" y="380" width="200" height="60" fill="#6b4f2a"/><rect id="INVENTORY-flashlight" x="480" y="370" width="20" height="10" fill="none"/></g>',
+        '  <rect id="back-door" x="650" y="260" width="90" height="160" fill="#3a3030"/>',
     ]),
     [`${DIR}enterables/storeroom.svg`]: room([
         '  <g id="OBJECT-safe"><rect x="300" y="340" width="90" height="90" fill="#2c2f36"/></g>',

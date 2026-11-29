@@ -8,6 +8,80 @@ anything earlier, see the commit log.
 
 ---
 
+## [2026.11.28]
+
+### Added
+- **Configurable controls.** SETTINGS > CONTROLS, on the title screen and the pause
+  menu, has three pages. KEYS rebinds each of the twelve actions (two keys each):
+  Enter waits for a key, Backspace or Delete clears one, a key another action has
+  moves over, and Escape, Enter, the menu arrows and Ctrl+I stay fixed. MOVEMENT
+  sets the walk and run speeds, the jump, air control and `playerAccel`, the time
+  to full speed. STAMINA sets the meter's costs and rules. Keys apply at once in
+  every mode; movement and stamina from the next GAME, as difficulty does. They
+  are saved in the browser and checked when read back. Gameplay, the menus and
+  every prompt read actions, so `E: TALK` names whatever key is mapped. See
+  [docs/controls.md](docs/controls.md).
+- **A stamina meter** (STA on the HUD, under the power charge): attacks, running
+  and jumps cost points, it refills in a straight line to full 2 s after the last
+  spend, and reaching 0 exhausts the player until it is full again (no attacks or
+  jumps, a walk, and three times the damage taken). Each level-up shrinks the
+  costs by the difficulty's step. Debug sliders under Player Mode.
+- **Modifier layers**: empty layers named like a call, `require()`, `type()`,
+  `delay()`, `duration()`, `mode()`, `triggered()` and `spawn()`, that say how the
+  layer beside them plays. Illustrator's codes in a name (`_x2C_` for a comma) are
+  read, with a warning to rename.
+- **Animated doors.** `ENTERABLE(animate)-` and `RESTRICTED(animate)-` open on the
+  interact key or an item (`require()`) and play their timeline, one timed layer
+  after another, as a cut-scene (bars, the HUD hidden, the fight held, Esc to skip
+  after 0.3 s) or in the level. **`ANIMATE.scale`** folds a layer back in slabs;
+  **`ANIMATE.zoom`** moves the view. Both rest again once the player is through,
+  and hold still with prefers-reduced-motion.
+- **Triggers and endless sets.** An `OBJECT-` holding `triggered(<who>, pass|fail)`
+  keeps its frames, effects, items and `spawn()` layers waiting until that outcome,
+  then fires once a run, reporting `trigger:<name>`. `pass:<who>` and `fail:<who>`
+  are reported for characters, doors, objects and items, and are triggers and
+  condition sources in a design. A `spawn(<type>, <group>)` layer starts a design
+  group in its own scene; `count` takes a range and `repeat` makes a group come
+  back set after set, counted in `alive` only where the player is.
+- **Interiors inside interiors**, from an interior's own `enterables/` and
+  `objects/` folders; a door inside one goes back one scene at a time.
+- **The SecretiveSecretary** (`config/npc-assets.json`), with `run` and `shocked`
+  poses at `runSpeed`, `CFG.npcRunFPS` and `CFG.npcShockTime`. `stand` puts a
+  character alone in its area at the middle of its front edge, behind a desk or a
+  counter. A conversation can want its questions asked in order (a question's
+  `name`, `sequence`): `pass` runs off the edge of the view for an item, comes
+  back and hands it over; `fail` says its line in the shocked pose, runs to the
+  foot of a layer, such as a door, and is gone for the run. See [docs/npcs.md](docs/npcs.md#questions-in-order).
+- **The front office in `theStreets`**: the secretary behind her desk keeps the
+  key. Asked boss, sent, key, she fetches it; asked out of order she runs out the
+  private door, the room pulses red, endless sets of five to eight come through
+  it, and the key appears on the warehouse floor. The double doors play a
+  three-second cut-scene onto the floor, where sets come too. The bartender's
+  answer about the key now points at her, and the level brief has the four rows.
+- **SANDBOX TEST step 13** (`design-13-office`, `config/debug/designs/13-office.json`):
+  the office both ways, each from a RESTART, the alarm and its sets, and the
+  double doors. The `level-design` test gains rows for the secretary and the
+  doors.
+
+### Changed
+- The running kick's gauge is the **power charge** (PWR): `powerDelay`,
+  `powerRecharge`, `powerLimitMode` and `powerLimitCount`, with the old
+  `stamina*` names still read from a configuration file or a test's `cfg`.
+- A `field-npc` area may overlap `#field`: it is a hole for everyone it does not
+  name, as the front office's desk is.
+- A sandbox test keeps its checklist ticks across RESTART; picking another test
+  clears them.
+- The action matrix follows doors inside interiors and keeps an item a trigger
+  holds off the table until its outcome; it counts asking in order and out of
+  order as actions.
+- The level naming, level design, characters and sandbox pages, their cheatsheets
+  and quickstarts, `README.md`, `QUICKSTART.md` and `CHEATSHEET.md` cover all of
+  the above; the level-design skill has four new patterns and their pitfalls, and
+  its vocabulary page is regenerated.
+
+### Fixed
+- The controls legend now sits in its own panel below the game frame instead of over the bottom of the play area.
+
 ## [2026.11.27]
 
 ### Added

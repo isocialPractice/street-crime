@@ -1,6 +1,6 @@
 ---
 name: level-design
-description: 'Make, change, explain or check a level in this repository (street-crime). Turns a plain description or a level brief into config/levels/<level>/level-design.json, a SANDBOX TEST entry and the layer names the art needs, using survival-horror and adventure-game techniques the engine has built: locked doors and keys, rooms that clear, ambushes, crews that run off or come back, items that decide what happens, people who never fight and answer when talked to, LOOK and TALK. Proves with scripts/checkLevelDesign.js that every player action, in every state, does what was asked. Use for a level, a level design, level-design.json, a level brief, enemies spawning, places that are open or locked, keys or items in a level, or "what happens when the player ...".'
+description: 'Make, change, explain or check a level in this repository (street-crime). Turns a plain description or a level brief into config/levels/<level>/level-design.json, a SANDBOX TEST entry and the layer names the art needs, using survival-horror and adventure-game techniques the engine has built: locked doors and keys, rooms that clear, ambushes, crews that run off or come back, items that decide what happens, people who never fight and answer when talked to, someone who helps only when asked in the right order, alarms that follow a wrong move, endless waves, doors that play as a cut-scene, rooms inside rooms, LOOK and TALK. Proves with scripts/checkLevelDesign.js that every player action, in every state, does what was asked. Use for a level, a level design, level-design.json, a level brief, enemies spawning, places that are open or locked, keys or items in a level, or "what happens when the player ...".'
 ---
 
 # Level Design
@@ -55,8 +55,9 @@ The words of the request decide the mode. They are not options of the check scri
    ```
 
    It lists doors (with the path a design writes), locks and what opens them,
-   breakables, items, trigger areas and interact areas, for the street and each
-   interior. `--names` lists every layer name, for layers to slide or parts to
+   breakables, items, trigger areas and interact areas, animated doors with their
+   timelines, triggers and what they hold, `spawn()` layers and character areas, for
+   the street and each interior, rooms inside rooms under the one they open from. `--names` lists every layer name, for layers to slide or parts to
    recolor. A design no sandbox test runs yet needs `--svg <file>` for its art and
    `--items config/debug/items.json` for its items, and `--brief <file>` when its
    brief is not beside it; a design file outside the repository works the same way.
@@ -138,8 +139,23 @@ The words of the request decide the mode. They are not options of the check scri
   conversation (`greet`, 1 to 3 `ask` questions, `bye`). A question's `set` gives
   cases values, so asking can move the level on. Talking (E: TALK beside them, or
   TALK on the command line) reports `talk:<group>` every time.
-- Effects are layer names, not design: `ANIMATE.opacity(...)` blinks or flickers a
-  layer, `ANIMATE.rotate(...)` swings or spins one, each reporting `animate:<name>`.
+- A conversation with a `sequence` (the questions' `name`s, in order) passes or fails:
+  `pass` fetches an item (`fetch`) and hands it over, `fail` sends the character
+  running to a layer of its own scene (`flee`) and away for the run. `pass:<group>` and
+  `fail:<group>` go out once, when that is over; both are triggers and condition
+  sources.
+- A group with `count` `[min, max]` and `"repeat": true` is an endless set: a new set
+  each time the last falls, while the player is in its scene. Its `defeated:` comes
+  after every set.
+- Effects and timelines are layer names, not design: `ANIMATE.opacity(...)` blinks or
+  flickers a layer, `ANIMATE.rotate(...)` swings or spins one, each reporting
+  `animate:<name>`; `ANIMATE.scale(...)` grows or shrinks one, in an animated door
+  (`ENTERABLE(animate)-`) as it is used, in a trigger as it fires, else as its scene
+  is entered; `ANIMATE.zoom(...)` closes the view in, in a door or a cut-scene only.
+  A trigger (an `OBJECT-` holding
+  `triggered(<who>, <pass or fail>)`) waits for that outcome, then plays what it
+  holds, and a `spawn(enemy, <group>)` layer in it starts the design's group there.
+  The design only defines the group.
 - Some reports go out once per run (`break:`, `event:`, `state:`), some each time
   they become true again (`case:`, a group's `defeated:` after it starts again), and
   doors, `take:` and the player's words every time. See `references/pitfalls.md`.
@@ -149,7 +165,8 @@ The words of the request decide the mode. They are not options of the check scri
 ## Rules
 
 - The SVG says where and what, the design says when: no coordinates in the design,
-  no timing in layer names.
+  and no timing in layer names beyond a door's or a trigger's own timeline
+  (`delay()`, `duration()`).
 - Only names that exist: layer paths from step 2, enemy ids or art names from
   `ENEMY_DEFS` (`js/entities/enemy.js`), friendly and neutral characters from
   `config/npc-assets.json`, items from the catalog, palettes from

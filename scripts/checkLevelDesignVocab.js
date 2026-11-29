@@ -35,6 +35,8 @@ same('characters keys', V.keys.characters, Object.keys(d.state.properties.charac
 same('next keys', V.keys.next, Object.keys(d.state.properties.next.items.properties));
 same('talk keys', V.keys.talk, Object.keys(d.talkConversation.properties));
 same('talk question keys', V.keys.talkAsk, Object.keys(d.talkAsk.properties));
+same('talk pass keys', V.keys.talkPass, Object.keys(d.talkPass.properties));
+same('talk fail keys', V.keys.talkFail, Object.keys(d.talkFail.properties));
 same('svg', V.values.svg, d.state.properties.svg.enum);
 same('player spawn', V.values.playerSpawn, d.player.properties.spawn.anyOf[0].enum);
 same('player animation', V.values.animation, d.player.properties.animation.enum);
@@ -45,7 +47,7 @@ same('spawn type', V.values.spawnType, d.spawnGroup.properties.type.enum);
 same('pick', V.values.pick, d.spawnGroup.properties.pick.enum);
 same('ease', V.values.ease, d.animateLayer.properties.type.enum);
 const kinds = /^\^\(([^)]+)\):/.exec(d.trigger.pattern)[1].split('|');
-same('trigger kinds', [...V.triggers.map, ...V.triggers.director, ...V.triggers.condition, ...V.triggers.player], kinds);
+same('trigger kinds', [...V.triggers.map, ...V.triggers.director, ...V.triggers.condition, ...V.triggers.player, ...V.triggers.outcome], kinds);
 same('then', [...V.values.then, ...V.values.npcThen], d.spawnGroup.properties.then.enum);
 same('spawn from', V.values.spawnFrom, d.spawnGroup.properties.from.anyOf.filter(s => 'const' in s).map(s => s.const));
 same('restricted type', V.values.restrictedType, S.properties.restricted.additionalProperties.properties.type.enum);
@@ -58,7 +60,8 @@ same('condition sources', [...V.conditions.count, ...V.conditions.flag], /\(([a-
 {
   const schemaRe = new RegExp(d.condition.pattern);
   const samples = ['alive = 0', 'alive:warehouse-crew = 0', 'inventory:key', 'inventory', 'fled:runners >= 2',
-                   'case:has-key', 'state:initial', 'alive==3', '  alive  ', 'alive = zero', 'alive:', 'alive = -1', ''];
+                   'case:has-key', 'state:initial', 'fail:SecretiveSecretary', 'pass:office-staff',
+                   'alive==3', '  alive  ', 'alive = zero', 'alive:', 'alive = -1', ''];
   for (const text of samples) {
     const game = !!ctx.levelDesignCondition(text);
     if (game !== schemaRe.test(text)) diffs.push(`condition "${text}": game ${game ? 'reads' : 'refuses'} it, schema does not agree`);

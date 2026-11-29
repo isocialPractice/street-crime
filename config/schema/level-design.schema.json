@@ -97,7 +97,7 @@
     "trigger": {
       "description": "\"<kind>:<key>\" for any level event (break:, enter:, exit:, interact:, animate:, event:, locked:, unlock:, lock:, spawn:<group>, defeated:<group>, fled:<group> when any of a group ran off, arrive:<state> once the player has come on for that state, take:<item>, use:<item>, drop:<item>, combine:<item> each time the player does it with an item, look:<name> and talk:<name> from the command line), or \"case:<name>\" (that case is true) or \"state:<name>\" (that state was entered).",
       "type": "string",
-      "pattern": "^(animate|break|enter|exit|interact|event|locked|unlock|lock|spawn|defeated|fled|arrive|state|case|take|use|drop|combine|look|talk):[A-Za-z0-9][A-Za-z0-9_-]*$"
+      "pattern": "^(animate|break|enter|exit|interact|event|locked|unlock|lock|trigger|spawn|defeated|fled|arrive|state|case|take|use|drop|combine|look|talk|pass|fail):[A-Za-z0-9][A-Za-z0-9_-]*$"
     },
     "layerPath": {
       "description": "A layer named by its map id, optionally under its nearest mapped parent: \"ENTER-building\" or \"RESTRICTED-import-export-warehouse/ENTER-building\". Illustrator's numbered copies (\"ENTER-building-2\") match their base name.",
@@ -227,9 +227,16 @@
           "enum": ["enemy", "friendly", "neutral"]
         },
         "count": {
-          "description": "How many to spawn. Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool.",
-          "type": "integer",
-          "minimum": 1
+          "description": "How many to spawn. A whole number, or [least, most]: each set draws a whole number between them, both ends included, so [5, 8] is 5, 6, 7 or 8. Left out: every enemy the pool brings (each entry its own `count`), or 1 with no pool.",
+          "anyOf": [
+            { "type": "integer", "minimum": 1 },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 1 }
+            }
+          ]
         },
         "pick": {
           "description": "\"random\": each one is drawn from the pool, without repeats while the pool lasts. \"in-order\": the pool's ids in turn.",
@@ -282,6 +289,13 @@
         "inherit": {
           "description": "true: bring back the members of this group's last spawn still standing, wherever they are, with the health they had, instead of new ones. `count`, `pick`, `pool` and `order` are not used. Enemy groups only.",
           "type": "boolean"
+        },
+        "repeat": {
+          "description": "An endless set. true: when the last of a set falls, a new set is drawn (`count`, members, order) and comes out after the group's `after`, for as long as the player is in its scene; leaving an interior lets its set go, and coming back starts a fresh one. A number: that many sets in all. Each set reports \"spawn:<group>\" and \"defeated:<group>\". In `alive` such a group counts only its members standing in the scene the player is in. Enemy groups only. Default false.",
+          "anyOf": [
+            { "type": "boolean" },
+            { "type": "integer", "minimum": 1 }
+          ]
         }
       }
     },
@@ -300,7 +314,8 @@
         "after": { "$ref": "#/$defs/spawnGroup/properties/after" },
         "every": { "$ref": "#/$defs/spawnGroup/properties/every" },
         "then": { "$ref": "#/$defs/spawnGroup/properties/then" },
-        "inherit": { "$ref": "#/$defs/spawnGroup/properties/inherit" }
+        "inherit": { "$ref": "#/$defs/spawnGroup/properties/inherit" },
+        "repeat": { "$ref": "#/$defs/spawnGroup/properties/repeat" }
       }
     },
     "order": {
@@ -397,9 +412,9 @@
       }
     },
     "condition": {
-      "description": "<source>[:<name>] [<op> <whole number>], read every frame. Counts: \"alive\" (enemies in play, standing or still to come, in every scene), \"alive:<group>\" (that group still to beat; before it starts, all it will bring), \"fled:<group>\", \"inventory:<item>\", \"inventory\". With no op, a count means at least 1. Flags, true or false with no op: \"case:<name>\", \"state:<name>\" (entered). Ops: = != < <= > >=.",
+      "description": "<source>[:<name>] [<op> <whole number>], read every frame. Counts: \"alive\" (enemies in play, standing or still to come, in every scene), \"alive:<group>\" (that group still to beat; before it starts, all it will bring), \"fled:<group>\", \"inventory:<item>\", \"inventory\". With no op, a count means at least 1. Flags, true or false with no op: \"case:<name>\", \"state:<name>\" (entered), \"pass:<who>\" and \"fail:<who>\" (who has passed or failed this run, by its group or its own name). Ops: = != < <= > >=.",
       "type": "string",
-      "pattern": "^\\s*(alive|fled|inventory|case|state)\\s*(:\\s*[A-Za-z0-9][A-Za-z0-9_-]*)?\\s*((==|=|!=|<=|>=|<|>)\\s*\\d+)?\\s*$"
+      "pattern": "^\\s*(alive|fled|inventory|case|state|pass|fail)\\s*(:\\s*[A-Za-z0-9][A-Za-z0-9_-]*)?\\s*((==|=|!=|<=|>=|<|>)\\s*\\d+)?\\s*$"
     },
     "caseCondition": {
       "description": "A case that follows a condition instead of holding a value.",
@@ -409,7 +424,7 @@
       "properties": { "condition": { "$ref": "#/$defs/condition" } }
     },
     "reset": {
-      "description": "What entering the state puts back as it was at the start of the run, each able to report again: \"break:<name>\" (whole again), \"animate:<layer>\" (back where the art draws it), \"unlock:<name>\" (locked again), \"case:<name>\" (its starting value). Or \"level\": the whole run, then the start state.",
+      "description": "What entering the state puts back as it was at the start of the run, each able to report again: \"break:<name>\" (whole again), \"animate:<layer>\" (back where the art draws it), \"unlock:<name>\" (locked again), \"case:<name>\" (its starting value), \"pass:<who>\" or \"fail:<who>\" (forgotten, so it can happen again). Or \"level\": the whole run, then the start state.",
       "anyOf": [
         { "const": "level" },
         {
@@ -417,7 +432,7 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^(break|animate|unlock|case):[A-Za-z0-9][A-Za-z0-9_-]*$"
+            "pattern": "^(break|animate|unlock|case|pass|fail):[A-Za-z0-9][A-Za-z0-9_-]*$"
           }
         }
       ]
@@ -447,7 +462,7 @@
           "items": { "$ref": "#/$defs/talkAsk" }
         },
         "bye": {
-          "description": "The last choice, always there (Esc picks it): the player's line and the character's reply, which closes the window.",
+          "description": "The last choice, always there (Esc picks it): the player's line and the character's reply, which closes the window. Before the end of a `sequence` it forgets how far the player got, and nothing has failed.",
           "type": "object",
           "required": ["say"],
           "additionalProperties": false,
@@ -455,15 +470,54 @@
             "say": { "type": "string", "minLength": 1 },
             "reply": { "type": "string" }
           }
+        },
+        "sequence": {
+          "description": "The questions to ask, by their `name`, in this order, in one conversation. The next one plays its reply; the last says `pass.reply` and passes; any other question fails at once.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "pass": { "$ref": "#/$defs/talkPass" },
+        "fail": { "$ref": "#/$defs/talkFail" }
+      }
+    },
+    "talkPass": {
+      "description": "What asking in order does. Reported as \"pass:<who>\" once it is over, who the character's group, else its name.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reply": { "description": "Said when the last question is asked.", "type": "string" },
+        "fetch": {
+          "description": "An item of the item catalog: once the window closes the character runs off the nearer edge of the view, waits `wait`, runs back, says `give` and hands it over as taking one does (\"take:<item>\"). With no room it says \"Your hands are full.\" and keeps it; if the player has gone, it hands it over the next time they talk.",
+          "$ref": "#/$defs/name"
+        },
+        "wait": { "description": "Seconds it is gone, fetching. Default 1.", "$ref": "#/$defs/seconds" },
+        "give": { "description": "What it says, handing the item over.", "type": "string" },
+        "after": { "description": "What it says when talked to again.", "type": "string" }
+      }
+    },
+    "talkFail": {
+      "description": "What asking out of order does. Reported as \"fail:<who>\" once the character is through `flee`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reply": { "description": "Said in the character's shocked pose.", "type": "string" },
+        "flee": {
+          "description": "A layer of the character's scene, such as a door: once the window closes it stands shocked a moment, runs to the layer's foot and is gone for the run.",
+          "$ref": "#/$defs/layerPath"
         }
       }
     },
     "talkAsk": {
-      "description": "A question: what the player says (one line, up to 48 characters), and the reply.",
+      "description": "A question: what the player says (one line, up to 48 characters), and the reply. The last question of a `sequence` may leave the reply out: `pass.reply` is said.",
       "type": "object",
-      "required": ["say", "reply"],
+      "required": ["say"],
       "additionalProperties": false,
       "properties": {
+        "name": {
+          "description": "What `sequence` calls it.",
+          "$ref": "#/$defs/name"
+        },
         "say": {
           "description": "The player's line.",
           "type": "string",

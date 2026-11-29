@@ -105,6 +105,17 @@ class SvgNode {
         return this.children[0] || null;
     }
 
+    get previousElementSibling() {
+        const siblings = this.parentNode ? this.parentNode.children : [];
+        return siblings[siblings.indexOf(this) - 1] || null;
+    }
+
+    get nextElementSibling() {
+        const siblings = this.parentNode ? this.parentNode.children : [];
+        const i = siblings.indexOf(this);
+        return i >= 0 ? siblings[i + 1] || null : null;
+    }
+
     get textContent() {
         if (this.nodeType === TEXT_NODE) return this.data;
         return this.childNodes.map(node => node.textContent).join('');

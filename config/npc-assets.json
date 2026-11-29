@@ -31,6 +31,17 @@
         "idle": { "mode": "yoyo", "suffixes": ["", "ideal"] },
         "walk": { "mode": "loop", "suffixes": ["walk_1", "walk_2", "walk_3", "walk_4"] }
       }
+    },
+    "SecretiveSecretary": {
+      "type": "neutral",
+      "speed": 50,
+      "runSpeed": 170,
+      "animations": {
+        "idle":    { "mode": "loop", "suffixes": ["idle"] },
+        "walk":    { "mode": "loop", "suffixes": ["walk"] },
+        "run":     { "mode": "loop", "suffixes": ["run"] },
+        "shocked": { "mode": "loop", "suffixes": ["shocked"] }
+      }
     }
   }
 }

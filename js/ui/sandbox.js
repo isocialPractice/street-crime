@@ -161,7 +161,8 @@ function _loadSandboxTest(requestedKey) {
 function _sandboxScene(test, layers = []) {
     const path = test.level + test.scene;
     const levelMap = !!test.levelMap.enabled;
-    const cacheKey = [path, test.sectionWidth, test.worldHeight, levelMap, JSON.stringify(layers)].join('|');
+    const cacheKey = [path, test.sectionWidth, test.worldHeight, levelMap, JSON.stringify(layers),
+                      JSON.stringify(test.enterables || null)].join('|');
     if (!_sandboxScenes.has(cacheKey)) {
         _sandboxScenes.set(cacheKey, createSvgScene({
             path,
@@ -170,6 +171,7 @@ function _sandboxScene(test, layers = []) {
             levelMap,
             levelDir:    test.level,
             layers,
+            enterables:  test.enterables || null,
         }));
     }
     return _sandboxScenes.get(cacheKey);
@@ -275,13 +277,24 @@ function _sandboxPanelHtml(run) {
                 <button class="dbg-spawn-btn" id="sbx-item-drop">DROP</button>
             </div>
             <div class="dbg-status" id="sbx-item-status"></div>`;
+    // Who passes or fails, by hand: a trigger waiting on a character can be
+    // seen to fire before anyone can talk them into it.
+    const outcomeBlock = `
+            <div class="dbg-subsection">OUTCOMES</div>
+            <input class="dbg-enemy-select" id="sbx-outcome-who" list="sbx-outcome-names" placeholder="who (a character, a group, a layer)">
+            <datalist id="sbx-outcome-names"></datalist>
+            <div class="sbx-item-buttons">
+                <button class="dbg-spawn-btn" id="sbx-outcome-pass">PASS</button>
+                <button class="dbg-spawn-btn" id="sbx-outcome-fail">FAIL</button>
+            </div>
+            <div class="dbg-status" id="sbx-outcome-status"></div>`;
     return `
         <div id="sbx-panel">
             <div class="dbg-section">SANDBOX TEST</div>
             <div class="dbg-subsection">${_sandboxEsc(run.test.label)}</div>
             <select class="dbg-enemy-select" id="sbx-test-select">${options}</select>
             <button class="dbg-spawn-btn" id="sbx-restart">&#8635; RESTART</button>
-            <div class="dbg-status" id="sbx-status"></div>${itemBlock}
+            <div class="dbg-status" id="sbx-status"></div>${itemBlock}${outcomeBlock}
             <div class="dbg-subsection">CHECKLIST</div>
             <div id="sbx-checklist">${rows || '<div class="dbg-status">this test has no checklist</div>'}</div>
         </div>`;
@@ -316,6 +329,7 @@ function _buildSandboxPanels(run) {
             startSandbox(select.value);
         });
         _sandboxWireItems();
+        _sandboxWireOutcomes();
         if (!panels.debug) makeDebugPanelResizable(leftPanel, 'left');
     }
     leftPanel.classList.toggle('hidden', !panels.debug && !panels.checklist);
@@ -346,6 +360,48 @@ function sandboxItemAction(action, id) {
     return '';
 }
 
+// sandboxOutcome - the OUTCOMES block's buttons: who passes or fails now,
+// through the level design (a character reported under its group) or, with
+// none, the runtime. Returns the sentence it shows. Exposed so a check can
+// press the buttons without a mouse.
+function sandboxOutcome(kind, who) {
+    const name = String(who ?? '').trim();
+    if (!name) return 'Name who passes or fails first';
+    if (levelDirector) return `Reported ${levelDirector.forceOutcome(kind, name)}`;
+    if (levelRuntime) {
+        levelRuntime.outcome(kind, name);
+        return `Reported ${kind}:${name}`;
+    }
+    return 'Outcomes need a level map';
+}
+
+// _sandboxOutcomeNames - who the triggers of every scene built so far wait
+// on, for the OUTCOMES block's list.
+function _sandboxOutcomeNames() {
+    const names = new Set();
+    for (const scene of levelRuntime ? levelRuntime.sceneStates.keys() : []) {
+        for (const trigger of scene?.map?.triggers || []) names.add(trigger.who);
+    }
+    return [...names];
+}
+
+function _sandboxWireOutcomes() {
+    const input = document.getElementById('sbx-outcome-who');
+    if (!input) return;
+    const list = document.getElementById('sbx-outcome-names');
+    const status = document.getElementById('sbx-outcome-status');
+    input.addEventListener('focus', () => {
+        list.replaceChildren(..._sandboxOutcomeNames().map(name => Object.assign(document.createElement('option'), { value: name })));
+    });
+    for (const kind of ['pass', 'fail']) {
+        const button = document.getElementById(`sbx-outcome-${kind}`);
+        button.addEventListener('click', () => {
+            button.blur();
+            status.textContent = sandboxOutcome(kind, input.value);
+        });
+    }
+}
+
 function _sandboxWireItems() {
     const select = document.getElementById('sbx-item-select');
     if (!select) return;
@@ -371,15 +427,27 @@ function _sandboxStatus(text, isProblem = false) {
 // sandboxMark - tick the checklist rows waiting on an event, such as
 // "break:parking-gate-arm". Features report through the level map's event bus,
 // but anything may call this directly.
+//
+// What a test has ticked is kept across its RESTARTs (and a game over's
+// restart), so a row that asks for a RESTART first ("RESTART, then ask out of
+// order") stays ticked with the rest. Choosing another test starts afresh.
+let _sandboxTicks = { key: null, events: new Set() };
+
 function sandboxMark(event) {
+    if (_sandboxRun && _sandboxTicks.key === _sandboxRun.key) _sandboxTicks.events.add(event);
     document.querySelectorAll('#sbx-checklist .dbg-check').forEach(row => {
         if (row.dataset.event === event) row.classList.add('done');
     });
 }
 
+// _sandboxClearChecklist - the checklist as this test has ticked it so far:
+// clear for a test started anew, its ticks again on a RESTART of it.
 function _sandboxClearChecklist() {
-    document.querySelectorAll('#sbx-checklist .dbg-check.done')
-        .forEach(row => row.classList.remove('done'));
+    const key = _sandboxRun?.key ?? null;
+    if (_sandboxTicks.key !== key) _sandboxTicks = { key, events: new Set() };
+    document.querySelectorAll('#sbx-checklist .dbg-check').forEach(row => {
+        row.classList.toggle('done', _sandboxTicks.events.has(row.dataset.event));
+    });
 }
 
 // Features report through the level map's event bus, and the checklist ticks
@@ -466,8 +534,10 @@ async function startSandbox(requestedKey) {
         startRunSettings(false);
         document.getElementById('title-screen').classList.add('hidden');
         pauseBtn.classList.remove('hidden');
-        // Before the panels, so their sliders and toggles show the test's values.
-        Object.assign(CFG, run.test.cfg);
+        // Before the panels, so their sliders and toggles show the test's
+        // values. A key under its old name (the power charge's) is read under
+        // its new one (cfgRenameOld, js/core/config.js).
+        Object.assign(CFG, cfgRenameOld({ ...run.test.cfg }, `SANDBOX TEST "${run.key}" cfg`));
         _buildSandboxPanels(run);
 
         const design = _sandboxDesign(run.test);

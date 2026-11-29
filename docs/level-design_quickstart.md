@@ -95,5 +95,17 @@ them and the last two rows tick.
 - Move the design on from what the player asked: declare a case, add
   `"set": { "asked-about-gang": true }` to the question, and give a step
   `"on": "case:asked-about-gang"`
+- Keep the gang coming: give it `"count": [2, 3]` and `"repeat": true`. Each time
+  the last of a set falls, a new set of two or three comes out, for as long as
+  the player stays in the alley; each set reports `defeated:alley-gang`
+- Let the art start the gang instead: draw an empty rect named
+  `spawn(enemy, alley-gang)` at the foot of the back door, with the gang under
+  `"groups": { "enemy": { ... } }`. It comes out there when the player comes into
+  that scene, with no state to spawn it
+- Make the clerk want his questions asked in order: give each one a `"name"`, and
+  add `"sequence"`, `"pass"` and `"fail"` ([npcs.md](npcs.md#questions-in-order)).
+  Asked right, he fetches something from the back and hands it over; asked wrong,
+  he runs out the back door, and a step `"on": "fail:shop-staff"` can bring the
+  gang
 
 The full list of keys and triggers is in [level-design_cheatsheet.md](level-design_cheatsheet.md).

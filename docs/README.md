@@ -12,6 +12,7 @@ it, and how characters and objects are named so the game can find them.
 | --- | --- |
 | [QUICKSTART.md](../QUICKSTART.md) | Play the demo, try a level in SANDBOX TEST, and make a first level |
 | [CHEATSHEET.md](../CHEATSHEET.md) | Every naming rule and config key on one page |
+| [controls.md](controls.md) | The keys and what they do, changing them on SETTINGS > CONTROLS, how the player moves, the stamina meter and the power charge |
 
 ## Levels
 

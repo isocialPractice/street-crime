@@ -9,9 +9,10 @@
 //
 // The message window types its text out at CFG.textSpeed characters a second
 // (any confirm key shows the rest at once), then asks, if it has a question,
-// with choices picked by Left / Right (Up / Down too) and E, Enter, J or
-// Space; Esc, K or Backspace picks the last choice (NO). With no question, a
-// confirm key closes it. The mouse works too. With prefers-reduced-motion the
+// with choices picked by Left / Right (Up / Down too) and a confirm key: Enter,
+// or the interact, punch or jump key (E, J, Space by default); Esc, Backspace
+// or the kick key (K) picks the last choice (NO). With no question, a confirm
+// key closes it. See windowKey in js/core/input.js. The mouse works too. With prefers-reduced-motion the
 // text appears whole and nothing slides.
 //
 // A conversation (js/ui/talk.js) uses it too: the speaker's name above the
@@ -111,9 +112,9 @@ const GameUI = {
         const state = this.current;
         if (state?.controller) return state.controller.key(e);
         if (!state || e.repeat) return true;
-        const code = e.code;
-        const confirm = ['KeyE', 'Enter', 'NumpadEnter', 'KeyJ', 'Space'].includes(code);
-        const cancel  = ['Escape', 'KeyK', 'Backspace'].includes(code);
+        const does    = windowKey(e.code);
+        const confirm = does === 'confirm';
+        const cancel  = does === 'back';
         const typing  = state.shown < state.text.length;
         if (confirm || cancel) {
             if (typing && confirm) {
@@ -126,10 +127,10 @@ const GameUI = {
             }
             return true;
         }
-        if (!typing && state.choices.length && ['ArrowLeft', 'KeyA', 'ArrowUp', 'KeyW'].includes(code)) {
+        if (!typing && state.choices.length && (does === 'left' || does === 'up')) {
             state.selected = (state.selected + state.choices.length - 1) % state.choices.length;
             this._render();
-        } else if (!typing && state.choices.length && ['ArrowRight', 'KeyD', 'ArrowDown', 'KeyS'].includes(code)) {
+        } else if (!typing && state.choices.length && (does === 'right' || does === 'down')) {
             state.selected = (state.selected + 1) % state.choices.length;
             this._render();
         }

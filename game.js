@@ -61,12 +61,14 @@ function initStage(idx) {
     hideOverlay();
     _hideBossHUD();
     _updateComboHUD(0);
-    // Reset the per-level stamina recharge counter and refill the bar so each
-    // new stage starts with a fresh allotment of run-kicks.
+    // Reset the per-level power recharge counter and refill the bar so each
+    // new stage starts with a fresh allotment of run-kicks, and the stamina
+    // meter full.
     if (player) {
-        player.stamina = 1;
-        player.stamCD  = 0;
+        player.power   = 1;
+        player.powerCD = 0;
         player.rechargeCountLevel = 0;
+        player.refillStamina();
     }
     gameState = 'playing';
 }
@@ -91,11 +93,16 @@ const titleMenu = new Menu({
         el: 'title-list-settings',
         back: () => titleMenu.show('main', 'btn-settings'),
         items: [
+            { id: 'btn-set-controls',   start: () => titleMenu.show('controls') },
             { id: 'btn-set-difficulty', start: () => changeSetting('difficulty', 1),
               change: dir => changeSetting('difficulty', dir) },
             { id: 'btn-settings-back', start: () => titleMenu.show('main', 'btn-settings') },
         ],
     },
+    // CONTROLS, KEYS and MOVEMENT (js/ui/controls-menu.js).
+    ...controlsMenuLists({ menu: () => titleMenu, prefix: 'tc',
+                           container: document.getElementById('title-controls-lists'),
+                           back: { list: 'settings', id: 'btn-set-controls' } }),
     debug: {
         el: 'title-list-debug',
         back: () => titleMenu.show('main', 'btn-debug-modes'),
@@ -129,11 +136,16 @@ const pauseMenu = new Menu({
         el: 'pause-list-settings',
         back: () => pauseMenu.show('main', 'pbtn-settings'),
         items: [
+            { id: 'pbtn-set-controls',   start: () => pauseMenu.show('controls') },
             { id: 'pbtn-set-difficulty', start: () => changeSetting('difficulty', 1),
               change: dir => changeSetting('difficulty', dir) },
             { id: 'pbtn-settings-back', start: () => pauseMenu.show('main', 'pbtn-settings') },
         ],
     },
+    ...controlsMenuLists({ menu: () => pauseMenu, prefix: 'pc',
+                           container: document.getElementById('pause-controls-lists'),
+                           noteClass: 'controls-note pause-note',
+                           back: { list: 'settings', id: 'pbtn-set-controls' } }),
     debug: {
         el: 'pause-list-debug',
         back: () => pauseMenu.show('main', 'pbtn-debug-modes'),
@@ -227,6 +239,7 @@ function endRun() {
     debugMode = false;
     debugRestart = null;
     _sandboxRun = null;
+    document.body.classList.remove('cutscene');
     if (CFG_BOOT) Object.assign(CFG, CFG_BOOT);
     // The live weather is not tuning: lay its last reading back over the boot values.
     localWeatherReapply();
@@ -242,6 +255,7 @@ function initMenus() {
     titleMenu.wire();
     pauseMenu.wire();
     showSettingValues();
+    showControlsHint();
     titleMenu.show('main');
     window.addEventListener('keydown', e => {
         if (gameState === 'title') titleMenu.onKey(e);
@@ -320,6 +334,8 @@ function newGame() {
 function advanceStage() {
     const prevLives = player.lives;
     const prevHp    = Math.min(player.maxHp, player.hp + 80);
+    // A level-up: stamina costs get smaller, by the difficulty's step.
+    staminaImprove(player, 1, 'level-up');
     initStage(currentStageIdx + 1);
     player.lives = prevLives;
     player.hp    = prevHp;
@@ -349,6 +365,8 @@ function updateSceneCamera(dt) {
     const stageData = getCurrentStageData();
     const scene = stageData?.scene;
     if (levelMgr || !scene || scene.worldWidth <= W || !player) return;
+    // A cut-scene moves the camera itself (js/level/level-runtime.js).
+    if (levelRuntime?.holdsCamera()) return;
 
     const maxCamX = Math.max(0, scene.worldWidth - W);
     const target = Math.max(0, Math.min(maxCamX,
@@ -361,12 +379,15 @@ function updateSceneCamera(dt) {
 // distinct makes pause (skip update, keep drawing) straightforward.
 function update(dt) {
     updateCamera(dt);
-    if (levelMgr) levelMgr.update(dt, player, enemies, breakables);
+    // In a cut-scene nothing but the player (held) and the scene's own
+    // effects moves: no stage manager, no level design, no enemies.
+    const still = !!levelRuntime?.holdsWorld();
+    if (levelMgr && !still) levelMgr.update(dt, player, enemies, breakables);
     player.update(dt, enemies, effects, pickups, breakables);
     if (levelRuntime) levelRuntime.update(dt, player);
-    if (levelDirector) levelDirector.update(dt, player);
+    if (levelDirector && !still) levelDirector.update(dt, player);
     updateSceneCamera(dt);
-    enemies.forEach(e => e.update(dt, player, enemies));
+    if (!still) enemies.forEach(e => e.update(dt, player, enemies));
     effects.forEach(f => f.update(dt));
     pickups.forEach(p => p.update(dt));
     breakables.forEach(o => o.update(dt));

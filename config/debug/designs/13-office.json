@@ -1,0 +1,42 @@
+{
+  "$schema": "../../schema/level-design.schema.json",
+  "version": 1,
+  "start": "initial",
+  "groups": {
+    "enemy": {
+      "infiniteSet": { "pick": "random", "count": [2, 3], "repeat": true, "every": 0.6 }
+    },
+    "neutral": {
+      "office-staff": { "in": "import-export-warehouse", "pool": ["SecretiveSecretary"], "then": "stand" }
+    }
+  },
+  "restricted": {
+    "import-export-warehouse": { "until": "state:initial" }
+  },
+  "talk": {
+    "SecretiveSecretary": {
+      "greet": "This office is private. State your business.",
+      "ask": [
+        { "name": "boss", "say": "I am here to see the boss.", "reply": "Nobody sees the boss. Who sent you?" },
+        { "name": "sent", "say": "The bartender sent me.", "reply": "Did he. And what does he want?" },
+        { "name": "key", "say": "The store room key." }
+      ],
+      "sequence": ["boss", "sent", "key"],
+      "pass": {
+        "reply": "Fine. Wait here.",
+        "fetch": "key",
+        "give": "Here. You did not get this from me.",
+        "after": "You have what you came for. Go."
+      },
+      "fail": { "reply": "You are not from here. Security!", "flee": "door-secretary" },
+      "bye": { "say": "Never mind.", "reply": "Then go." }
+    }
+  },
+  "states": {
+    "initial": {
+      "svg": "loads",
+      "player": { "spawn": "left", "animation": "walk" },
+      "spawn": [{ "group": "office-staff" }]
+    }
+  }
+}
